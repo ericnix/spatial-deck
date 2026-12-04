@@ -1,5 +1,7 @@
 # Spatial Deck (Padrão)
 
+> **Página de apresentação:** <https://ericnix.github.io/spatial-deck/>
+
 Um desktop Wayland **construído do zero**: compositor, shell e serviços, sem
 GNOME, KDE ou wlroots como dependência obrigatória.
 

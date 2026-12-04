@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spatial Deck — seu desktop é um canvas infinito</title>
+<meta name="description" content="Spatial Deck: um compositor Wayland construído do zero em Rust. Canvas infinito com pan/zoom real, janelas reais como fichas, deck de desenho, central de controle e bloqueio de tela — rodando aninhado no seu sistema.">
+<meta name="theme-color" content="#0a0f18">
+<meta property="og:title" content="Spatial Deck — seu desktop é um canvas infinito">
+<meta property="og:description" content="Compositor Wayland em Rust, sem GNOME/KDE/wlroots. Janelas reais viram fichas num canvas que você pan, zoom, desenha e reorganiza.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0f18'/%3E%3Cpath d='M6 9h20l-3 6H9z' fill='%235eead4'/%3E%3Crect x='10' y='18' width='12' height='7' rx='2' fill='%23fde68a'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0a0f18;
+    --bg-soft: #0e1522;
+    --panel: #111a2a;
+    --line: rgba(255, 255, 255, .09);
+    --line-strong: rgba(255, 255, 255, .16);
+    --ink: #e6edf7;
+    --muted: #93a4bc;
+    --accent: #5eead4;
+    --accent-ink: #06251f;
+    --note: #fde68a;
+    --violet: #a78bfa;
+    --radius: 16px;
+    --max: 1120px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  a { color: inherit; }
+  code, pre, .mono { font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; }
+  .wrap { width: min(var(--max), calc(100% - 40px)); margin: 0 auto; }
+
+  /* ---------------------------------------------------------- header */
+  header.site {
+    position: sticky; top: 0; z-index: 50;
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    background: rgba(10, 15, 24, .78);
+    border-bottom: 1px solid var(--line);
+  }
+  .nav { display: flex; align-items: center; gap: 22px; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .02em; text-decoration: none; }
+  .brand svg { width: 26px; height: 26px; }
+  .nav nav { display: flex; gap: 20px; margin-left: auto; }
+  .nav nav a { color: var(--muted); text-decoration: none; font-size: 14px; }
+  .nav nav a:hover { color: var(--ink); }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 18px; border-radius: 10px; text-decoration: none;
+    font-size: 14px; font-weight: 600; border: 1px solid var(--line-strong);
+    color: var(--ink); background: transparent; transition: .15s;
+  }
+  .btn:hover { background: rgba(255, 255, 255, .06); transform: translateY(-1px); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.primary:hover { filter: brightness(1.08); background: var(--accent); }
+  @media (max-width: 780px) { .nav nav { display: none; } }
+
+  /* ------------------------------------------------------------ hero */
+  .hero { padding: 76px 0 46px; position: relative; }
+  .hero::before {
+    content: ""; position: absolute; inset: -20% -10% auto -10%; height: 520px;
+    background: radial-gradient(600px 300px at 30% 0%, rgba(94, 234, 212, .13), transparent 70%),
+                radial-gradient(500px 260px at 80% 10%, rgba(167, 139, 250, .10), transparent 70%);
+    pointer-events: none;
+  }
+  .hero .wrap { position: relative; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--accent); border: 1px solid rgba(94, 234, 212, .35);
+    padding: 5px 12px; border-radius: 999px; background: rgba(94, 234, 212, .07);
+  }
+  h1 {
+    font-size: clamp(34px, 5.4vw, 60px); line-height: 1.06; margin: 22px 0 16px;
+    letter-spacing: -.02em; font-weight: 800;
+  }
+  h1 em { font-style: normal; color: var(--accent); }
+  .lead { font-size: clamp(16px, 2vw, 19px); color: var(--muted); max-width: 640px; margin: 0 0 28px; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .cta .hint { font-size: 13px; color: var(--muted); }
+
+  /* --------------------------------------------------- hero art */
+  .art {
+    margin-top: 46px; border: 1px solid var(--line); border-radius: 20px;
+    background: linear-gradient(180deg, #0c1320, #0a0f18);
+    box-shadow: 0 40px 90px rgba(0, 0, 0, .55); overflow: hidden;
+  }
+  .art svg { display: block; width: 100%; height: auto; }
+
+  /* -------------------------------------------------------- props */
+  .props { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 64px 0 10px; }
+  .prop { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+  .prop h3 { margin: 12px 0 6px; font-size: 16px; }
+  .prop p { margin: 0; color: var(--muted); font-size: 14px; }
+  .prop .ico { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: rgba(94, 234, 212, .12); color: var(--accent); }
+  .prop:nth-child(2) .ico { background: rgba(253, 230, 138, .12); color: var(--note); }
+  .prop:nth-child(3) .ico { background: rgba(167, 139, 250, .12); color: var(--violet); }
+  @media (max-width: 860px) { .props { grid-template-columns: 1fr; } }
+
+  /* ------------------------------------------------------ sections */
+  section { padding: 58px 0; }
+  .kicker { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  h2 { font-size: clamp(26px, 3.4vw, 36px); margin: 0 0 10px; letter-spacing: -.015em; }
+  .sub { color: var(--muted); max-width: 660px; margin: 0 0 30px; }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  @media (max-width: 980px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px 16px 18px; transition: .15s;
+  }
+  .card:hover { border-color: rgba(94, 234, 212, .4); transform: translateY(-2px); }
+  .card b { display: block; font-size: 14.5px; margin-bottom: 5px; }
+  .card span { color: var(--muted); font-size: 13.5px; line-height: 1.55; display: block; }
+  .card .tag { display: inline-block; font-size: 11px; color: var(--accent); background: rgba(94, 234, 212, .1); border-radius: 6px; padding: 1px 7px; margin-bottom: 9px; }
+
+  /* ------------------------------------------------- architecture */
+  .arch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 860px) { .arch { grid-template-columns: 1fr; } }
+  .arch .box { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .arch h3 { margin: 0 0 4px; font-size: 15px; }
+  .arch .path { font-size: 12px; color: var(--accent); margin-bottom: 12px; }
+  .arch ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
+  .arch li { margin-bottom: 5px; }
+  .ipc {
+    margin-top: 16px; border: 1px dashed var(--line-strong); border-radius: 14px;
+    padding: 16px 20px; background: var(--bg-soft); color: var(--muted); font-size: 13.5px;
+  }
+  .ipc code { color: var(--ink); }
+
+  /* --------------------------------------------------------- run */
+  .run { display: grid; grid-template-columns: 1.1fr .9fr; gap: 26px; align-items: start; }
+  @media (max-width: 860px) { .run { grid-template-columns: 1fr; } }
+  pre {
+    margin: 0; padding: 18px 20px; border-radius: 14px; overflow-x: auto;
+    background: #070b12; border: 1px solid var(--line); font-size: 13.5px; line-height: 1.7;
+  }
+  pre .c { color: #5c6b84; }
+  pre .g { color: var(--accent); }
+  .req { list-style: none; margin: 0; padding: 0; }
+  .req li { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+  .req li:last-child { border-bottom: 0; }
+  .req li::before { content: "✓"; color: var(--accent); font-weight: 700; }
+
+  /* ------------------------------------------------------- status */
+  .status { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  @media (max-width: 860px) { .status { grid-template-columns: 1fr; } }
+  .status .box { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .status h3 { margin: 0 0 12px; font-size: 15px; }
+  .checks { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 22px; }
+  @media (max-width: 560px) { .checks { columns: 1; } }
+  .checks li { break-inside: avoid; font-size: 13.5px; color: var(--muted); padding: 4px 0; }
+  .checks li::before { content: "▸ "; color: var(--accent); }
+  .checks li.todo::before { content: "○ "; color: var(--note); }
+  .checks li.todo { color: var(--muted); }
+
+  /* ------------------------------------------------------- footer */
+  footer.site { border-top: 1px solid var(--line); padding: 34px 0 46px; color: var(--muted); font-size: 14px; }
+  .foot { display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; align-items: center; }
+  .foot a { color: var(--accent); text-decoration: none; }
+  .foot a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap nav">
+    <a class="brand" href="#topo">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0a0f18"/><path d="M6 9h20l-3 6H9z" fill="#5eead4"/><rect x="10" y="18" width="12" height="7" rx="2" fill="#fde68a"/></svg>
+      Spatial Deck
+    </a>
+    <nav>
+      <a href="#recursos">Recursos</a>
+      <a href="#arquitetura">Arquitetura</a>
+      <a href="#rodar">Rodar</a>
+      <a href="#status">Status</a>
+    </nav>
+    <a class="btn primary" href="https://github.com/ericnix/spatial-deck" rel="noopener">GitHub</a>
+  </div>
+</header>
+
+<main id="topo">
+
+  <!-- ============================================================ hero -->
+  <div class="hero">
+    <div class="wrap">
+      <span class="eyebrow">Rust · Wayland · MIT</span>
+      <h1>Seu desktop é um<br><em>canvas infinito</em>.</h1>
+      <p class="lead">
+        Um compositor Wayland construído do zero — sem GNOME, KDE ou wlroots como
+        dependência. Cada janela vira uma ficha num espaço que você pan, zoom,
+        desenha e reorganiza. Roda <strong>aninhado</strong> no seu sistema atual:
+        abre, usa, fecha, nada muda no hospedeiro.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/ericnix/spatial-deck" rel="noopener">Ver no GitHub</a>
+        <a class="btn" href="#rodar">Rodar em 1 minuto</a>
+        <span class="hint mono">git clone &amp;&amp; ./run-rust.sh</span>
+      </div>
+
+      <div class="art" role="img" aria-label="Ilustração do Spatial Deck: canvas com grade, fichas de janelas, uma nota amarela e o deck trapezoidal de ferramentas.">
+        <svg viewBox="0 0 960 540" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, sans-serif">
+          <defs>
+            <pattern id="dots" width="34" height="34" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1.4" fill="rgba(255,255,255,.16)"/>
+            </pattern>
+            <linearGradient id="noteG" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#fbbf24"/>
+            </linearGradient>
+            <linearGradient id="termG" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#131c2c"/><stop offset="1" stop-color="#0e1624"/>
+            </linearGradient>
+          </defs>
+
+          <rect width="960" height="540" fill="#0a0f18"/>
+          <rect width="960" height="540" fill="url(#dots)"/>
+
+          <!-- barra superior -->
+          <rect x="20" y="18" width="920" height="46" rx="13" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.10)"/>
+          <circle cx="44" cy="41" r="5" fill="#5eead4"/>
+          <text x="58" y="46" fill="#93a4bc" font-size="13" font-weight="600">Barra</text>
+          <rect x="112" y="28" width="104" height="26" rx="7" fill="rgba(255,255,255,.07)"/>
+          <text x="126" y="45" fill="#e6edf7" font-size="12">Tema: <tspan fill="#5eead4" font-weight="600">Nord</tspan></text>
+          <rect x="228" y="28" width="118" height="26" rx="7" fill="rgba(255,255,255,.07)"/>
+          <text x="242" y="45" fill="#e6edf7" font-size="12">zoom <tspan font-weight="700">100%</tspan></text>
+          <rect x="358" y="28" width="54" height="26" rx="7" fill="rgba(255,255,255,.07)"/>
+          <text x="374" y="45" fill="#e6edf7" font-size="12">1:1</text>
+          <g stroke="#93a4bc" stroke-width="1.6" fill="none" stroke-linecap="round">
+            <path d="M790 36a7 7 0 0 1 11 0M793 39a4 4 0 0 1 5 0"/>
+            <path d="M838 35h10l4-6v12l-4-6M838 39h14"/>
+          </g>
+          <text x="874" y="46" fill="#e6edf7" font-size="12">65%</text>
+          <circle cx="918" cy="41" r="5" fill="#a78bfa"/>
+
+          <!-- ficha: terminal -->
+          <g>
+            <rect x="66" y="112" width="316" height="182" rx="11" fill="url(#termG)" stroke="rgba(255,255,255,.14)"/>
+            <rect x="66" y="112" width="316" height="30" rx="11" fill="rgba(255,255,255,.06)"/>
+            <rect x="66" y="130" width="316" height="12" fill="rgba(255,255,255,.06)"/>
+            <circle cx="84" cy="127" r="4" fill="#5eead4"/><circle cx="98" cy="127" r="4" fill="#64748b"/><circle cx="112" cy="127" r="4" fill="#64748b"/>
+            <text x="130" y="132" fill="#93a4bc" font-size="12" font-weight="600">terminal</text>
+            <text x="86" y="168" fill="#5eead4" font-size="12.5" font-family="ui-monospace, monospace">$ cargo run -p compositor</text>
+            <text x="86" y="192" fill="#93a4bc" font-size="12.5" font-family="ui-monospace, monospace">canvas transform → IPC</text>
+            <rect x="86" y="208" width="276" height="66" rx="7" fill="rgba(255,255,255,.05)"/>
+            <text x="98" y="232" fill="#cbd5e1" font-size="12" font-family="ui-monospace, monospace">screen_x = world_x * scale</text>
+            <text x="98" y="254" fill="#cbd5e1" font-size="12" font-family="ui-monospace, monospace">screen_y = world_y * scale</text>
+          </g>
+
+          <!-- ficha: cluster -->
+          <g>
+            <rect x="424" y="150" width="272" height="156" rx="11" fill="#131c2c" stroke="rgba(255,255,255,.14)"/>
+            <rect x="424" y="150" width="272" height="30" rx="11" fill="rgba(255,255,255,.06)"/>
+            <rect x="424" y="168" width="272" height="12" fill="rgba(255,255,255,.06)"/>
+            <circle cx="442" cy="165" r="4" fill="#5eead4"/><circle cx="456" cy="165" r="4" fill="#64748b"/><circle cx="470" cy="165" r="4" fill="#64748b"/>
+            <text x="488" y="170" fill="#93a4bc" font-size="12" font-weight="600">cluster</text>
+            <text x="444" y="212" fill="#e6edf7" font-size="17" font-weight="700">ClusterUpdate</text>
+            <text x="444" y="234" fill="#93a4bc" font-size="12">Posições de mundo no canvas</text>
+            <circle cx="450" cy="256" r="4" fill="#5eead4"/><text x="462" y="260" fill="#cbd5e1" font-size="12">nota</text>
+            <circle cx="450" cy="276" r="4" fill="#a78bfa"/><text x="462" y="280" fill="#cbd5e1" font-size="12">vídeo</text>
+            <circle cx="540" cy="256" r="4" fill="#fde68a"/><text x="552" y="260" fill="#cbd5e1" font-size="12">imagem</text>
+          </g>
+
+          <!-- nota -->
+          <g>
+            <rect x="700" y="318" width="196" height="122" rx="9" fill="url(#noteG)"/>
+            <text x="716" y="348" fill="#1f2937" font-size="12" font-weight="600">nota</text>
+            <text x="716" y="392" fill="#1f2937" font-size="24" font-weight="800">Spatial-deck</text>
+            <rect x="716" y="404" width="164" height="24" rx="5" fill="rgba(0,0,0,.12)"/>
+            <g fill="none" stroke="#92400e" stroke-width="2">
+              <rect x="711" y="313" width="7" height="7"/><rect x="878" y="313" width="7" height="7"/>
+              <rect x="711" y="438" width="7" height="7"/><rect x="878" y="438" width="7" height="7"/>
+            </g>
+            <rect x="856" y="336" width="26" height="20" rx="5" fill="#0a0f18"/>
+            <text x="862" y="351" fill="#fde68a" font-size="12" font-weight="700">B</text>
+          </g>
+
+          <!-- deck trapezoidal -->
+          <g>
+            <path d="M188 470h584l-40 56H228z" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.16)"/>
+            <g stroke="#93a4bc" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M244 494l10 10-4 4-10-10z" fill="#93a4bc"/>
+              <path d="M286 492v16M278 500h16"/>
+              <path d="M330 492l14 14-4 4-14-14z" fill="#5eead4" stroke="#5eead4"/>
+              <path d="M376 494v14M370 501h12"/>
+              <rect x="410" y="493" width="14" height="14" rx="2"/>
+              <circle cx="460" cy="500" r="7"/>
+              <path d="M500 494h14M507 494v14"/>
+              <path d="M548 493l12 6-12 6z"/>
+              <rect x="586" y="493" width="14" height="14" rx="2"/>
+            </g>
+            <rect x="700" y="488" width="44" height="26" rx="7" fill="rgba(94,234,212,.16)"/>
+            <text x="712" y="505" fill="#5eead4" font-size="12" font-weight="700">224</text>
+          </g>
+
+          <!-- glow do ponteiro -->
+          <circle cx="640" cy="120" r="46" fill="rgba(94,234,212,.10)"/>
+          <circle cx="640" cy="120" r="5" fill="#5eead4"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================== props -->
+  <div class="wrap">
+    <div class="props">
+      <div class="prop">
+        <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/></svg></div>
+        <h3>Aninhado, não invasivo</h3>
+        <p>É uma janela no seu desktop atual. Fechar encerra tudo — sem DRM, sem TTY, sem root, sem trocar o seu WM.</p>
+      </div>
+      <div class="prop">
+        <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4h6v6H4zM14 14h6v6h-6zM14 4h6v6h-6zM4 14h6v6H4z"/></svg></div>
+        <h3>Espaço de verdade</h3>
+        <p>O zoom escala as superfícies Wayland reais dos clientes, não uma captura. As janelas se movem em coordenadas de mundo.</p>
+      </div>
+      <div class="prop">
+        <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg></div>
+        <h3>Rust, ponta a ponta</h3>
+        <p>Compositor próprio (Smithay), shell em WebAssembly + WebKit, serviços D-Bus em Rust e um contrato IPC testado.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== recursos -->
+  <section id="recursos">
+    <div class="wrap">
+      <p class="kicker">Recursos</p>
+      <h2>Um shell completo, não um protótipo</h2>
+      <p class="sub">Do compositor ao lock screen: tudo implementado no repositório, com testes de unidade no workspace.</p>
+
+      <div class="grid">
+        <div class="card"><span class="tag">canvas</span><b>Canvas infinito</b><span>Pan e zoom com grade, régua de coordenadas e desenho que acompanha o mundo.</span></div>
+        <div class="card"><span class="tag">wayland · x11</span><b>Janelas reais</b><span>Arrastar, redimensionar, maximizar e restaurar — inclusive apps X11 via XWayland próprio.</span></div>
+        <div class="card"><span class="tag">overview</span><b>Visão geral</b><span>Miniaturas ao vivo em grade, com clique para focar e clique direito para fechar.</span></div>
+        <div class="card"><span class="tag">deck</span><b>Deck de desenho</b><span>Caneta, linha, retângulo, elipse, texto, borracha e imagens com desfazer/refazer.</span></div>
+        <div class="card"><span class="tag">notas</span><b>Notas rápidas</b><span>Texto editável, redimensionável pelos cantos, cores, tamanho de letra, negrito e itálico.</span></div>
+        <div class="card"><span class="tag">regiões</span><b>Regiões do canvas</b><span>Viewpoints nomeados com zoom/offset, atalhos <code>Ctrl+1..9</code> e animação suave.</span></div>
+        <div class="card"><span class="tag">barra</span><b>Barra modular</b><span>Módulos movíveis entre esquerda/centro/direita, relógio com calendário e temas.</span></div>
+        <div class="card"><span class="tag">dbus</span><b>Notificações e bandeja</b><span>Daemon <code>org.freedesktop.Notifications</code>, histórico, DND, SNI e mídia MPRIS.</span></div>
+        <div class="card"><span class="tag">controle</span><b>Central de controle</b><span>Wi-Fi, Bluetooth, DND, night light, perfil de energia, volume, brilho e tema.</span></div>
+        <div class="card"><span class="tag">osd</span><b>OSD e teclas de mídia</b><span>Overlay de volume/brilho que some sozinho; XF86Audio* e XF86MonBrightness*.</span></div>
+        <div class="card"><span class="tag">segurança</span><b>Bloqueio de tela</b><span>Tela bloqueada captura o input, senha via <code>unix_chkpwd</code> com backoff e bloqueio por inatividade.</span></div>
+        <div class="card"><span class="tag">launcher</span><b>Launcher com busca</b><span>Busca tolerante, favoritos, recentes — e calculadora: <code>2+2*3</code> vira o primeiro resultado.</span></div>
+        <div class="card"><span class="tag">wallpaper</span><b>Wallpapers</b><span>Cobrir a tela, telha no mundo ou imagem ancorada no canvas, com galeria e persistência.</span></div>
+        <div class="card"><span class="tag">temas</span><b>Cinco temas</b><span>Padrão, Minimalista, Minimalista Negro, Ferro Oxidado e Nord — na barra ou por URL.</span></div>
+        <div class="card"><span class="tag">camadas</span><b>Acima e abaixo</b><span>Imagens e janelas alternam de ordem com ▴/▾; imagens “acima” são recortadas sobre as janelas.</span></div>
+        <div class="card"><span class="tag">sessão</span><b>Menu de sessão</b><span>Suspender, reiniciar e desligar via logind; sair encerra só o desktop aninhado.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================================================== arquitetura -->
+  <section id="arquitetura">
+    <div class="wrap">
+      <p class="kicker">Arquitetura</p>
+      <h2>Três processos, um contrato IPC</h2>
+      <p class="sub">O compositor publica eventos, os serviços D-Bus consomem e produzem estado, e o shell desenha tudo em WebAssembly.</p>
+
+      <div class="arch">
+        <div class="box">
+          <h3>Compositor</h3>
+          <p class="path mono">compositor/ · Smithay 0.7</p>
+          <ul>
+            <li>Servidor Wayland com backend winit aninhado</li>
+            <li>xdg-shell, decoration, layer-shell, foreign-toplevel</li>
+            <li>XWayland próprio opcional</li>
+            <li>HTTP estático, WebSocket e socket Unix (JSON por linha)</li>
+            <li>Renderização da saída com recorte do chrome do shell</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h3>Shell (frontend)</h3>
+          <p class="path mono">frontend/ → web/pkg · WASM</p>
+          <ul>
+            <li>Canvas, deck, barra, popups, notas e camadas</li>
+            <li>web-sys + wasm-bindgen, sem framework</li>
+            <li>Temas em SVG/canvas próprios</li>
+            <li>Estado do sistema e OSD via IPC</li>
+            <li>Página servida pelo próprio compositor em :7338</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h3>Serviços</h3>
+          <p class="path mono">shell-services/ · D-Bus</p>
+          <ul>
+            <li>Notificações (daemon + histórico + DND)</li>
+            <li>Bandeja SNI e mídia MPRIS</li>
+            <li>Rede, bateria, volume, brilho, energia</li>
+            <li>Autenticação do lock (<code>unix_chkpwd</code>)</li>
+            <li>Settings em <code>~/.config/spatial-deck/</code></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="ipc">
+        <strong>Contrato IPC:</strong> um único barramento JSON marcado por
+        <code>type</code> (snake_case) entre socket Unix, WebSocket e serviços —
+        com teste de round-trip serde para cada mensagem. Exemplos:
+        <code>canvas_transform</code>, <code>chrome_rects</code>,
+        <code>launch_app</code>, <code>notification</code>, <code>volume_command</code>,
+        <code>settings_state</code>, <code>session_action</code>.
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================== rodar -->
+  <section id="rodar">
+    <div class="wrap">
+      <p class="kicker">Rodar</p>
+      <h2>Um minuto para ver rodando</h2>
+      <p class="sub">Testado em Fedora com KDE Wayland. Precisa de Rust, GTK3/WebKitGTK e uma sessão gráfica Wayland (ou X11).</p>
+
+      <div class="run">
+        <pre><span class="c"># clona e roda (compila tudo na primeira vez)</span>
+git clone https://github.com/ericnix/spatial-deck.git
+<span class="g">cd spatial-deck && ./run-rust.sh</span>
+
+<span class="c"># a UI abre em http://127.0.0.1:7338/</span>
+<span class="c"># força um tema diferente (opcional)</span>
+SPATIAL_DECK_THEME=<span class="g">nord</span> ./run-rust.sh
+
+<span class="c"># Ctrl-C encerra compositor + shell + serviços</span></pre>
+        <ul class="req">
+          <li>Rust (cargo) e pkg-config</li>
+          <li>GTK3 + WebKitGTK (o shell é um cliente WebKit)</li>
+          <li>Sessão Wayland (o modo aninhado funciona no X11 também)</li>
+          <li>Opcional: <code>wpctl</code> para volume, NetworkManager para rede</li>
+          <li>Sem root, sem DRM/TTY: é uma janela no seu desktop</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================= status -->
+  <section id="status">
+    <div class="wrap">
+      <p class="kicker">Status</p>
+      <h2>Plano de desenvolvimento</h2>
+      <p class="sub">O projeto segue um plano público por etapas; o detalhamento vive em <code>docs/plano-noctalia-status.md</code>.</p>
+
+      <div class="status">
+        <div class="box">
+          <h3>Entregue</h3>
+          <ul class="checks">
+            <li>Protocolos base + XWayland + IPC</li>
+            <li>Daemon de notificações e popups</li>
+            <li>UI de notificações, DND e histórico</li>
+            <li>Barra modular, relógio, calendário e regiões</li>
+            <li>Bandeja SNI e mídia MPRIS</li>
+            <li>Janela redimensionável, camadas e notas</li>
+            <li>Rede, bateria, volume e brilho na barra</li>
+            <li>Central de controle, OSD e settings persistidos</li>
+            <li>Menu de sessão, logout aninhado e calculadora</li>
+            <li>Tela de bloqueio, idle e autenticação</li>
+            <li>Wallpaper no canvas (em validação)</li>
+          </ul>
+        </div>
+        <div class="box">
+          <h3>Próximo</h3>
+          <ul class="checks">
+            <li class="todo">Fechar a validação do wallpaper (reinício e temas)</li>
+            <li class="todo">Screencopy + <code>spatial-deck-shot</code></li>
+            <li class="todo">Night light (gamma real / fallback CSS)</li>
+            <li class="todo">Documentação final e revisão de clippy</li>
+            <li class="todo">Gravação de tela: documentar compatibilidade</li>
+          </ul>
+          <h3 style="margin-top:20px">Limitações do modo aninhado</h3>
+          <ul class="checks">
+            <li>Brilho/gamma reais exigem modo direto (DRM/TTY)</li>
+            <li>O lock protege o deck, não a sessão hospedeira</li>
+            <li>O WM do host pode capturar alguns atalhos globais</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site">
+  <div class="wrap foot">
+    <div>
+      <strong style="color:var(--ink)">Spatial Deck</strong> — um desktop Wayland construído do zero em Rust.
+      Licença MIT.
+    </div>
+    <div>
+      <a href="https://github.com/ericnix/spatial-deck" rel="noopener">github.com/ericnix/spatial-deck</a>
+      · <a href="https://github.com/ericnix/spatial-deck/blob/main/README.md" rel="noopener">README</a>
+      · <a href="https://github.com/ericnix/spatial-deck/blob/main/docs/plano-noctalia-status.md" rel="noopener">Status do plano</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
