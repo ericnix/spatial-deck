@@ -285,6 +285,8 @@ pub enum IpcMessage {
         night_light: bool,
         /// Bloqueia a tela após N minutos sem input (0 = desligado).
         lock_after_minutes: u32,
+        /// Papel de parede escolhido (JSON opaco: url, mode e geometria).
+        wallpaper: Option<serde_json::Value>,
     },
 
     /// Alteração de uma configuração (`theme`, `bar`, `night-light`).
@@ -308,6 +310,29 @@ pub enum IpcMessage {
 
     /// Resultado da autenticação de desbloqueio.
     UnlockResult { ok: bool, message: String },
+
+    /// Envia uma imagem (base64 sem o prefixo `data:`) para virar wallpaper.
+    SetWallpaper {
+        data: String,
+        mime: String,
+        /// `cover`, `tile` ou `world`.
+        mode: String,
+    },
+
+    /// Aplica um wallpaper já salvo no cache (galeria).
+    ApplyWallpaper { url: String, mode: String },
+
+    /// Remove o wallpaper do usuário (volta ao fundo do tema).
+    ClearWallpaper,
+
+    /// Pedido da galeria de wallpapers.
+    WallpaperRequest,
+
+    /// Estado atual do wallpaper (publicado pelo compositor).
+    WallpaperState { url: Option<String>, mode: String },
+
+    /// Galeria em cache, mais recente primeiro (URLs `/wallpaper/<arquivo>`).
+    WallpaperGallery { items: Vec<String> },
 }
 
 /// Ações de sessão aceitas pelo menu.
@@ -1112,6 +1137,7 @@ mod tests {
             bar: Some(serde_json::json!({ "hour24": true })),
             night_light: false,
             lock_after_minutes: 5,
+            wallpaper: Some(serde_json::json!({ "url": "/wallpaper/a.jpg", "mode": "cover" })),
         };
         let json = settings.to_json().unwrap();
         assert!(json.contains("\"type\":\"settings_state\""));
@@ -1178,6 +1204,51 @@ mod tests {
         let json = result.to_json().unwrap();
         assert!(json.contains("\"type\":\"unlock_result\""));
         assert_eq!(IpcMessage::from_json(&json).unwrap(), result);
+    }
+
+    #[test]
+    fn wallpaper_messages_round_trip() {
+        let set = IpcMessage::SetWallpaper {
+            data: "aGVsbG8=".into(),
+            mime: "image/jpeg".into(),
+            mode: "cover".into(),
+        };
+        let json = set.to_json().unwrap();
+        assert!(json.contains("\"type\":\"set_wallpaper\""));
+        assert_eq!(IpcMessage::from_json(&json).unwrap(), set);
+
+        let apply = IpcMessage::ApplyWallpaper {
+            url: "/wallpaper/abc.jpg".into(),
+            mode: "world".into(),
+        };
+        let json = apply.to_json().unwrap();
+        assert!(json.contains("\"type\":\"apply_wallpaper\""));
+        assert_eq!(IpcMessage::from_json(&json).unwrap(), apply);
+
+        let clear = IpcMessage::ClearWallpaper;
+        let json = clear.to_json().unwrap();
+        assert!(json.contains("\"type\":\"clear_wallpaper\""));
+        assert_eq!(IpcMessage::from_json(&json).unwrap(), clear);
+
+        let request = IpcMessage::WallpaperRequest;
+        let json = request.to_json().unwrap();
+        assert!(json.contains("\"type\":\"wallpaper_request\""));
+        assert_eq!(IpcMessage::from_json(&json).unwrap(), request);
+
+        let state = IpcMessage::WallpaperState {
+            url: Some("/wallpaper/abc.jpg".into()),
+            mode: "tile".into(),
+        };
+        let json = state.to_json().unwrap();
+        assert!(json.contains("\"type\":\"wallpaper_state\""));
+        assert_eq!(IpcMessage::from_json(&json).unwrap(), state);
+
+        let gallery = IpcMessage::WallpaperGallery {
+            items: vec!["/wallpaper/abc.jpg".into(), "/wallpaper/def.png".into()],
+        };
+        let json = gallery.to_json().unwrap();
+        assert!(json.contains("\"type\":\"wallpaper_gallery\""));
+        assert_eq!(IpcMessage::from_json(&json).unwrap(), gallery);
     }
 
     #[test]

@@ -174,6 +174,26 @@ fn default_note_font() -> f64 {
     13.0
 }
 
+/// Papel de parede do canvas (persistido em settings.json).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct WallpaperConfig {
+    url: String,
+    #[serde(default = "default_wallpaper_mode")]
+    mode: String,
+    #[serde(default)]
+    x: f64,
+    #[serde(default)]
+    y: f64,
+    #[serde(default)]
+    w: f64,
+    #[serde(default)]
+    h: f64,
+}
+
+fn default_wallpaper_mode() -> String {
+    "cover".to_owned()
+}
+
 fn default_note_color() -> String {
     "default".to_owned()
 }
@@ -277,6 +297,12 @@ struct State {
     locked: bool,
     /// Minutos sem input para bloquear (0 = desligado).
     lock_after_minutes: u32,
+    /// Papel de parede ativo (None = fundo do tema).
+    wallpaper: Option<WallpaperConfig>,
+    /// Modo escolhido para o próximo wallpaper.
+    wallpaper_mode: String,
+    /// URLs da galeria em cache.
+    wallpaper_gallery: Vec<String>,
     battery_present: bool,
     battery_percent: u8,
     battery_charging: bool,
@@ -344,6 +370,9 @@ impl Default for State {
             theme_from_url: false,
             locked: false,
             lock_after_minutes: 0,
+            wallpaper: None,
+            wallpaper_mode: default_wallpaper_mode(),
+            wallpaper_gallery: Vec::new(),
             battery_present: false,
             battery_percent: 0,
             battery_charging: false,
@@ -391,6 +420,7 @@ pub fn start() -> Result<(), JsValue> {
     setup_control_center(&window, &document)?;
     setup_session_menu(&document)?;
     setup_lock_screen(&document)?;
+    setup_wallpaper(&window, &document)?;
     setup_layers(&document)?;
     drawing::init(&document)?;
     connect_websocket();
@@ -1587,6 +1617,15 @@ fn apply_transform(document: &Document) -> Result<(), JsValue> {
         ),
     )?;
 
+    if let Some(layer) = document.get_element_by_id("wallpaper-world") {
+        let _ = layer.set_attribute(
+            "style",
+            &format!(
+                "transform: translate({offset_x}px, {offset_y}px) scale({scale}); transform-origin: 0 0;"
+            ),
+        );
+    }
+
     drawing::set_view(scale, offset_x, offset_y, viewport_w, viewport_h);
     update_zoom_label(document, scale);
     update_glow(document)?;
@@ -1847,6 +1886,7 @@ fn send_chrome_rects(document: &Document) {
         "layers-panel",
         "control-center",
         "session-menu",
+        "wallpaper-panel",
         "osd",
     ] {
         let Some(element) = document.get_element_by_id(id) else {
@@ -2213,8 +2253,20 @@ fn handle_server_message(text: &str) {
             bar,
             night_light,
             lock_after_minutes,
+            wallpaper,
         } => {
-            apply_settings(theme, bar, night_light, lock_after_minutes);
+            apply_settings(theme, bar, night_light, lock_after_minutes, wallpaper);
+        }
+        IpcMessage::WallpaperState { url, mode } => {
+            if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+                handle_wallpaper_state(&document, url, &mode);
+            }
+        }
+        IpcMessage::WallpaperGallery { items } => {
+            STATE.with(|state| state.borrow_mut().wallpaper_gallery = items);
+            if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+                render_wallpaper_gallery(&document);
+            }
         }
         IpcMessage::LockState { locked } => {
             if let Some(document) = web_sys::window().and_then(|window| window.document()) {
@@ -4706,6 +4758,9 @@ fn setup_control_center(window: &Window, document: &Document) -> Result<(), JsVa
                     );
                     render_control_center(&document_for_click);
                 }
+                "wallpaper" => {
+                    open_wallpaper_panel(&document_for_click);
+                }
                 "lock-timeout" => {
                     let current = STATE.with(|state| state.borrow().lock_after_minutes);
                     let options = [0u32, 1, 5, 10, 15];
@@ -4903,6 +4958,8 @@ fn render_control_center(document: &Document) {
         brightness_available,
         brightness_percent,
         lock_after_minutes,
+        wallpaper_mode,
+        wallpaper_active,
         theme,
     ) = STATE.with(|state| {
         let state = state.borrow();
@@ -4925,6 +4982,8 @@ fn render_control_center(document: &Document) {
             state.brightness_available,
             state.brightness_percent,
             state.lock_after_minutes,
+            state.wallpaper.as_ref().map(|wallpaper| wallpaper.mode.clone()).unwrap_or_default(),
+            state.wallpaper.is_some(),
             state.theme,
         )
     });
@@ -4987,6 +5046,19 @@ fn render_control_center(document: &Document) {
         } else {
             let _ = button.set_attribute("hidden", "");
         }
+    }
+
+    if let Some(sub) = document.get_element_by_id("cc-wallpaper-sub") {
+        let text = if !wallpaper_active {
+            "tema".to_owned()
+        } else {
+            match wallpaper_mode.as_str() {
+                "tile" => "telha".to_owned(),
+                "world" => "mundo".to_owned(),
+                _ => "cobrir".to_owned(),
+            }
+        };
+        let _ = sub.set_text_content(Some(&text));
     }
 
     if let Some(sub) = document.get_element_by_id("cc-lock-sub") {
@@ -5077,6 +5149,7 @@ fn apply_settings(
     bar: Option<serde_json::Value>,
     night_light: bool,
     lock_after_minutes: u32,
+    wallpaper: Option<serde_json::Value>,
 ) {
     let Some(window) = web_sys::window() else {
         return;
@@ -5091,6 +5164,15 @@ fn apply_settings(
         state.night_light = night_light;
         state.lock_after_minutes = lock_after_minutes;
     });
+
+    match wallpaper {
+        Some(value) => {
+            if let Ok(config) = serde_json::from_value::<WallpaperConfig>(value) {
+                apply_wallpaper(&document, Some(config));
+            }
+        }
+        None => apply_wallpaper(&document, None),
+    }
 
     match bar {
         Some(value) => {
@@ -5574,6 +5656,471 @@ fn copy_text(text: &str) {
     if let Some(window) = web_sys::window() {
         let _ = window.navigator().clipboard().write_text(text);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Papel de parede do canvas
+// ---------------------------------------------------------------------------
+
+fn normalize_wallpaper_mode(mode: &str) -> String {
+    match mode {
+        "tile" | "world" | "cover" => mode.to_owned(),
+        _ => "cover".to_owned(),
+    }
+}
+
+/// Só aceita `/wallpaper/<arquivo>` com caracteres seguros.
+fn sanitize_wallpaper_url(url: &str) -> Option<String> {
+    let name = url.strip_prefix("/wallpaper/")?;
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_'))
+    {
+        return None;
+    }
+    Some(url.to_owned())
+}
+
+fn setup_wallpaper(window: &Window, document: &Document) -> Result<(), JsValue> {
+    if let Ok(button) = by_id(document, "wallpaper-close") {
+        let document_for_click = document.clone();
+        let click = Closure::<dyn FnMut()>::new(move || {
+            close_wallpaper_panel(&document_for_click);
+        });
+        button.add_event_listener_with_callback("click", click.as_ref().unchecked_ref())?;
+        click.forget();
+    }
+
+    if let Ok(button) = by_id(document, "wallpaper-choose") {
+        let document_for_click = document.clone();
+        let click = Closure::<dyn FnMut()>::new(move || {
+            if let Ok(input) = by_id(&document_for_click, "wallpaper-input") {
+                if let Ok(input) = input.dyn_into::<HtmlInputElement>() {
+                    let _ = input.click();
+                }
+            }
+        });
+        button.add_event_listener_with_callback("click", click.as_ref().unchecked_ref())?;
+        click.forget();
+    }
+
+    if let Ok(button) = by_id(document, "wallpaper-clear") {
+        let document_for_click = document.clone();
+        let click = Closure::<dyn FnMut()>::new(move || {
+            apply_wallpaper(&document_for_click, None);
+            persist_wallpaper(None);
+            send_message(&IpcMessage::ClearWallpaper);
+            show_toast(&document_for_click, "Fundo do tema restaurado.");
+        });
+        button.add_event_listener_with_callback("click", click.as_ref().unchecked_ref())?;
+        click.forget();
+    }
+
+    if let Ok(panel) = by_id(document, "wallpaper-panel") {
+        let document_for_click = document.clone();
+        let click = Closure::<dyn FnMut(Event)>::new(move |event: Event| {
+            let Some(target) = event
+                .target()
+                .and_then(|target| target.dyn_into::<Element>().ok())
+            else {
+                return;
+            };
+            if let Some(mode) = target
+                .closest("[data-wallpaper-mode]")
+                .ok()
+                .flatten()
+                .and_then(|button| button.get_attribute("data-wallpaper-mode"))
+            {
+                set_wallpaper_mode(&document_for_click, &mode);
+                return;
+            }
+            if let Some(url) = target
+                .closest("[data-wallpaper-url]")
+                .ok()
+                .flatten()
+                .and_then(|button| button.get_attribute("data-wallpaper-url"))
+            {
+                let mode = STATE.with(|state| state.borrow().wallpaper_mode.clone());
+                send_message(&IpcMessage::ApplyWallpaper { url, mode });
+            }
+        });
+        panel.add_event_listener_with_callback("click", click.as_ref().unchecked_ref())?;
+        click.forget();
+    }
+
+    if let Ok(input) = by_id(document, "wallpaper-input") {
+        let input: HtmlInputElement = input.dyn_into()?;
+        let document_for_change = document.clone();
+        let input_for_change = input.clone();
+        let change = Closure::<dyn FnMut(Event)>::new(move |_| {
+            let Some(files) = input_for_change.files() else {
+                return;
+            };
+            let Some(file) = files.get(0) else {
+                return;
+            };
+            let mode = STATE.with(|state| state.borrow().wallpaper_mode.clone());
+            read_wallpaper_file(&document_for_change, file, mode);
+            input_for_change.set_value("");
+        });
+        input.add_event_listener_with_callback("change", change.as_ref().unchecked_ref())?;
+        change.forget();
+    }
+
+    // Esc fecha o painel.
+    let document_for_key = document.clone();
+    let key = Closure::<dyn FnMut(KeyboardEvent)>::new(move |event: KeyboardEvent| {
+        if event.key() != "Escape" || is_hidden(&document_for_key, "wallpaper-panel") {
+            return;
+        }
+        close_wallpaper_panel(&document_for_key);
+        event.prevent_default();
+    });
+    document.add_event_listener_with_callback_and_bool(
+        "keydown",
+        key.as_ref().unchecked_ref(),
+        true,
+    )?;
+    key.forget();
+
+    sync_wallpaper_mode_buttons(document);
+    render_wallpaper_gallery(document);
+    let _ = window;
+    Ok(())
+}
+
+fn open_wallpaper_panel(document: &Document) {
+    set_control_center(document, false);
+    if let Some(panel) = document.get_element_by_id("wallpaper-panel") {
+        let _ = panel.remove_attribute("hidden");
+    }
+    sync_wallpaper_mode_buttons(document);
+    render_wallpaper_gallery(document);
+    send_message(&IpcMessage::WallpaperRequest);
+    send_chrome_rects(document);
+}
+
+fn close_wallpaper_panel(document: &Document) {
+    if let Some(panel) = document.get_element_by_id("wallpaper-panel") {
+        let _ = panel.set_attribute("hidden", "");
+    }
+    send_chrome_rects(document);
+}
+
+fn set_wallpaper_mode(document: &Document, mode: &str) {
+    let mode = normalize_wallpaper_mode(mode);
+    let wallpaper = STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        state.wallpaper_mode = mode.clone();
+        state.wallpaper.clone()
+    });
+    sync_wallpaper_mode_buttons(document);
+    if let Some(mut config) = wallpaper {
+        config.mode = mode;
+        if config.mode == "world" && (config.w <= 0.0 || config.h <= 0.0) {
+            let (x, y, w, h) = world_wallpaper_geometry();
+            config.x = x;
+            config.y = y;
+            config.w = w;
+            config.h = h;
+        }
+        apply_wallpaper(document, Some(config.clone()));
+        persist_wallpaper(Some(&config));
+    }
+}
+
+fn sync_wallpaper_mode_buttons(document: &Document) {
+    let mode = STATE.with(|state| state.borrow().wallpaper_mode.clone());
+    if let Ok(nodes) = document.query_selector_all("[data-wallpaper-mode]") {
+        for index in 0..nodes.length() {
+            let Some(node) = nodes.item(index) else {
+                continue;
+            };
+            let Ok(element) = node.dyn_into::<Element>() else {
+                continue;
+            };
+            let active = element.get_attribute("data-wallpaper-mode").as_deref() == Some(mode.as_str());
+            let _ = element.set_attribute("aria-pressed", if active { "true" } else { "false" });
+        }
+    }
+}
+
+fn render_wallpaper_gallery(document: &Document) {
+    let (gallery, active) = STATE.with(|state| {
+        let state = state.borrow();
+        (
+            state.wallpaper_gallery.clone(),
+            state.wallpaper.as_ref().map(|wallpaper| wallpaper.url.clone()),
+        )
+    });
+    let Some(container) = document.get_element_by_id("wallpaper-gallery") else {
+        return;
+    };
+    if gallery.is_empty() {
+        let _ = container.set_inner_html(
+            "<div class=\"wallpaper-gallery__empty\">Nenhuma imagem na galeria ainda.</div>",
+        );
+        return;
+    }
+    let mut html = String::new();
+    for url in gallery {
+        let Some(url) = sanitize_wallpaper_url(&url) else {
+            continue;
+        };
+        let current = if Some(url.clone()) == active {
+            " aria-current=\"true\""
+        } else {
+            ""
+        };
+        html.push_str(&format!(
+            "<button class=\"wallpaper-thumb\" type=\"button\" data-wallpaper-url=\"{url}\"{current} title=\"Aplicar este wallpaper\"><img src=\"{url}\" alt=\"\" loading=\"lazy\"></button>"
+        ));
+    }
+    let _ = container.set_inner_html(&html);
+}
+
+fn handle_wallpaper_state(document: &Document, url: Option<String>, mode: &str) {
+    match url.and_then(|url| sanitize_wallpaper_url(&url)) {
+        Some(url) => {
+            let mut config = WallpaperConfig {
+                url,
+                mode: normalize_wallpaper_mode(mode),
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
+            };
+            if config.mode == "world" {
+                let (x, y, w, h) = world_wallpaper_geometry();
+                config.x = x;
+                config.y = y;
+                config.w = w;
+                config.h = h;
+            }
+            apply_wallpaper(document, Some(config.clone()));
+            persist_wallpaper(Some(&config));
+        }
+        None => {
+            apply_wallpaper(document, None);
+            persist_wallpaper(None);
+        }
+    }
+}
+
+fn persist_wallpaper(config: Option<&WallpaperConfig>) {
+    let value = match config {
+        Some(config) => serde_json::to_value(config).unwrap_or(serde_json::Value::Null),
+        None => serde_json::Value::Null,
+    };
+    persist_setting("wallpaper", value);
+}
+
+/// Retângulo de mundo que cobre a viewport atual (usado no modo `world`).
+fn world_wallpaper_geometry() -> (f64, f64, f64, f64) {
+    STATE.with(|state| {
+        let state = state.borrow();
+        let scale = state.scale.max(0.01);
+        let width = state.viewport_w / scale;
+        let height = state.viewport_h / scale;
+        let center_x = (state.viewport_w / 2.0 - state.offset_x) / scale;
+        let center_y = (state.viewport_h / 2.0 - state.offset_y) / scale;
+        (
+            center_x - width / 2.0,
+            center_y - height / 2.0,
+            width,
+            height,
+        )
+    })
+}
+
+fn fade_in(element: &Element) {
+    let Ok(html) = element.clone().dyn_into::<web_sys::HtmlElement>() else {
+        return;
+    };
+    let _ = html.style().set_property("opacity", "0");
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let callback = Closure::<dyn FnMut()>::new(move || {
+        let _ = html.style().set_property("opacity", "1");
+    });
+    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+        callback.as_ref().unchecked_ref(),
+        20,
+    );
+    callback.forget();
+}
+
+fn apply_wallpaper(document: &Document, config: Option<WallpaperConfig>) {
+    let Some(cover) = document.get_element_by_id("wallpaper-cover") else {
+        return;
+    };
+    let Some(world) = document.get_element_by_id("wallpaper-world") else {
+        return;
+    };
+    let Some(image) = document.get_element_by_id("wallpaper-world-image") else {
+        return;
+    };
+
+    match config {
+        None => {
+            let _ = cover.set_attribute("hidden", "");
+            let _ = world.set_attribute("hidden", "");
+            let _ = image.set_attribute("style", "");
+            STATE.with(|state| state.borrow_mut().wallpaper = None);
+        }
+        Some(mut config) => {
+            let Some(url) = sanitize_wallpaper_url(&config.url) else {
+                return;
+            };
+            config.url = url;
+            config.mode = normalize_wallpaper_mode(&config.mode);
+            let css_url = format!("url(\"{}\")", config.url);
+            match config.mode.as_str() {
+                "tile" => {
+                    let _ = cover.set_attribute("hidden", "");
+                    let _ = world.remove_attribute("hidden");
+                    let _ = image.set_attribute(
+                        "style",
+                        &format!(
+                            "left:-8000px;top:-8000px;width:16000px;height:16000px;background-image:{css_url};background-size:420px auto;background-repeat:repeat;"
+                        ),
+                    );
+                    fade_in(&image);
+                }
+                "world" => {
+                    if config.w <= 0.0 || config.h <= 0.0 {
+                        let (x, y, w, h) = world_wallpaper_geometry();
+                        config.x = x;
+                        config.y = y;
+                        config.w = w;
+                        config.h = h;
+                    }
+                    let _ = cover.set_attribute("hidden", "");
+                    let _ = world.remove_attribute("hidden");
+                    let _ = image.set_attribute(
+                        "style",
+                        &format!(
+                            "left:{}px;top:{}px;width:{}px;height:{}px;background-image:{css_url};background-size:cover;background-repeat:no-repeat;",
+                            config.x, config.y, config.w, config.h
+                        ),
+                    );
+                    fade_in(&image);
+                }
+                _ => {
+                    let _ = world.set_attribute("hidden", "");
+                    let _ = cover.remove_attribute("hidden");
+                    let _ = cover.set_attribute(
+                        "style",
+                        &format!(
+                            "background-image:{css_url};background-size:cover;background-position:center;background-repeat:no-repeat;"
+                        ),
+                    );
+                    fade_in(&cover);
+                }
+            }
+            STATE.with(|state| {
+                let mut state = state.borrow_mut();
+                state.wallpaper_mode = config.mode.clone();
+                state.wallpaper = Some(config);
+            });
+        }
+    }
+
+    sync_wallpaper_mode_buttons(document);
+    render_wallpaper_gallery(document);
+    render_control_center(document);
+}
+
+fn read_wallpaper_file(document: &Document, file: web_sys::File, mode: String) {
+    let Ok(reader) = web_sys::FileReader::new() else {
+        return;
+    };
+    let document_for_load = document.clone();
+    let reader_for_load = reader.clone();
+    let onload = Closure::<dyn FnMut()>::new(move || {
+        if let Ok(result) = reader_for_load.result() {
+            if let Some(data_url) = result.as_string() {
+                compress_wallpaper(&document_for_load, data_url, mode.clone());
+            }
+        }
+    });
+    reader.set_onload(Some(onload.as_ref().unchecked_ref()));
+    onload.forget();
+    let _ = reader.read_as_data_url(&file);
+}
+
+/// Reduz para no máximo 2560 px e envia JPEG (base64) ao compositor.
+fn compress_wallpaper(document: &Document, data_url: String, mode: String) {
+    let Ok(image) = web_sys::HtmlImageElement::new() else {
+        return;
+    };
+    let document_for_load = document.clone();
+    let image_for_load = image.clone();
+    let onload = Closure::<dyn FnMut()>::new(move || {
+        let width = image_for_load.natural_width() as f64;
+        let height = image_for_load.natural_height() as f64;
+        if width <= 0.0 || height <= 0.0 {
+            show_toast(&document_for_load, "Imagem inválida para papel de parede.");
+            return;
+        }
+        let scale = (2560.0 / width.max(height)).min(1.0);
+        let target_w = (width * scale).round().max(1.0);
+        let target_h = (height * scale).round().max(1.0);
+        let Ok(element) = document_for_load.create_element("canvas") else {
+            return;
+        };
+        let Ok(canvas) = element.dyn_into::<HtmlCanvasElement>() else {
+            return;
+        };
+        canvas.set_width(target_w as u32);
+        canvas.set_height(target_h as u32);
+        let Ok(Some(context)) = canvas.get_context("2d") else {
+            return;
+        };
+        let Ok(context) = context.dyn_into::<CanvasRenderingContext2d>() else {
+            return;
+        };
+        context.set_fill_style_str("#000000");
+        context.fill_rect(0.0, 0.0, target_w, target_h);
+        let _ = context.draw_image_with_html_image_element_and_dw_and_dh(
+            &image_for_load,
+            0.0,
+            0.0,
+            target_w,
+            target_h,
+        );
+        let options = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(
+            &options,
+            &JsValue::from_str("quality"),
+            &JsValue::from_f64(0.88),
+        );
+        let Ok(data) = canvas.to_data_url_with_type_and_encoder_options("image/jpeg", &options)
+        else {
+            return;
+        };
+        let base64 = data.split_once(',').map(|(_, data)| data).unwrap_or("");
+        if base64.is_empty() {
+            return;
+        }
+        send_message(&IpcMessage::SetWallpaper {
+            data: base64.to_owned(),
+            mime: "image/jpeg".to_owned(),
+            mode: mode.clone(),
+        });
+        show_toast(&document_for_load, "Processando papel de parede…");
+    });
+    image.set_onload(Some(onload.as_ref().unchecked_ref()));
+    onload.forget();
+    let document_for_error = document.clone();
+    let onerror = Closure::<dyn FnMut()>::new(move || {
+        show_toast(&document_for_error, "Formato de imagem não suportado.");
+    });
+    image.set_onerror(Some(onerror.as_ref().unchecked_ref()));
+    onerror.forget();
+    image.set_src(&data_url);
 }
 
 fn set_svg(document: &Document, id: &str, svg: &str) {

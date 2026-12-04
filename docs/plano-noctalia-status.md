@@ -611,6 +611,42 @@ cicla via `power_profile_set`.
 - `Esc` não desbloqueia por design; a saída sem senha é fechar a janela do deck
   no host.
 
+## Etapa 10 — Wallpaper picker no canvas — EM ANDAMENTO (código pronto)
+
+### Feito
+
+- **Camadas de fundo** no frontend: `#wallpaper-cover` (fixo na tela, acima
+  do grid e abaixo do viewport) e `#wallpaper-world` (dentro do mundo, com a
+  mesma transform do canvas em `apply_transform`), com fade de 300 ms.
+- **Três modos**: `cover` (cobre a viewport, não acompanha pan/zoom), `tile`
+  (telha de 420 px num retângulo de mundo de 16000 px) e `world` (uma imagem
+  ancorada num retângulo de mundo calculado na aplicação).
+- **Galeria**: o compositor guarda em `~/.cache/spatial-deck/wallpapers/`
+  (hash FNV-1a do conteúdo, teto de 16 MB, cache de 12 arquivos) e serve em
+  `GET /wallpaper/<arquivo>` (com `Cache-Control` — o nome é imutável).
+- **IPC**: `set_wallpaper`, `apply_wallpaper`, `clear_wallpaper`,
+  `wallpaper_request`, `wallpaper_state`, `wallpaper_gallery` + testes.
+- **Persistência**: chave `wallpaper` no `settings.json` (url, mode, geometria),
+  aplicada na abertura (`settings_state`).
+- **UI**: painel "Papel de parede" (aberto pela central de controle), chips de
+  modo, "Escolher imagem…" (lê o arquivo, reduz para 2560 px e envia JPEG
+  base64), "Usar padrão do tema" e grade da galeria.
+
+### Evidências parciais
+
+- `set_wallpaper` com JPEG de teste → arquivo no cache
+  (`e0d15ed2c885bd2e.jpg`), `wallpaper salvo` no log, `settings.json` com a
+  escolha e `GET /wallpaper/…` devolvendo 200 `image/jpeg` byte a byte.
+- Telha e modo mundo aplicados pela UI (chips de modo) e persistidos; o modo
+  mundo gravou geometria (x/y/w/h) coerente com a viewport.
+
+### Pendente (para fechar a etapa)
+
+- Validação de reinício (a escolha restaurada ao abrir) e da transição de
+  tema; capturas de tela atuais (as de `docs/screenshots/` são da
+  implementação C antiga); nota no README; revisão do `fit`/zoom com imagem
+  no mundo após pan longo.
+
 ## Próxima etapa
 
-Etapa 10 — wallpaper picker no canvas. Nada iniciado.
+Etapa 10 — wallpaper picker no canvas (em andamento, ver acima).

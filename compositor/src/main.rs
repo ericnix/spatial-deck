@@ -1945,6 +1945,46 @@ impl App {
             } => {
                 self.lock_after_minutes = lock_after_minutes;
             }
+            IpcMessage::SetWallpaper { data, mime, mode } => {
+                let mode = normalize_wallpaper_mode(&mode);
+                match store_wallpaper(&data, &mime) {
+                    Some(url) => {
+                        info!(%url, %mode, "wallpaper salvo");
+                        self.publish(IpcMessage::WallpaperState {
+                            url: Some(url),
+                            mode,
+                        });
+                        self.publish(IpcMessage::WallpaperGallery {
+                            items: wallpaper_gallery(),
+                        });
+                    }
+                    None => warn!("wallpaper recusado (formato/tamanho)"),
+                }
+            }
+            IpcMessage::ApplyWallpaper { url, mode } => {
+                if wallpaper_path_from_url(&url).is_some() {
+                    self.publish(IpcMessage::WallpaperState {
+                        url: Some(url),
+                        mode: normalize_wallpaper_mode(&mode),
+                    });
+                } else {
+                    warn!(%url, "wallpaper inexistente");
+                }
+            }
+            IpcMessage::ClearWallpaper => {
+                self.publish(IpcMessage::WallpaperState {
+                    url: None,
+                    mode: String::new(),
+                });
+            }
+            IpcMessage::WallpaperRequest => {
+                self.publish(IpcMessage::WallpaperGallery {
+                    items: wallpaper_gallery(),
+                });
+            }
+            IpcMessage::WallpaperState { .. } | IpcMessage::WallpaperGallery { .. } => {
+                // Publicados pelo compositor; ignorados se ecoados.
+            }
             IpcMessage::Notification { .. }
             | IpcMessage::NotificationClosed { .. }
             | IpcMessage::NotificationAction { .. }
@@ -4305,6 +4345,23 @@ async fn serve_http(mut stream: TcpStream, web_root: Arc<PathBuf>) -> Result<()>
         return write_http_error(&mut stream, 400, "Bad Request").await;
     }
 
+    if let Some(requested) = target.strip_prefix("/wallpaper/") {
+        let name = percent_decode(requested);
+        let safe = !name.is_empty()
+            && !name.contains('/')
+            && !name.contains("..")
+            && name
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_'));
+        let path = wallpaper_dir()
+            .map(|dir| dir.join(&name))
+            .filter(|path| safe && path.is_file());
+        return match path {
+            Some(path) => write_http_file(&mut stream, &path, true).await,
+            None => write_http_error(&mut stream, 404, "Not Found").await,
+        };
+    }
+
     if let Some(requested) = target.strip_prefix("/icon/") {
         let name = percent_decode(requested);
         return match safe_icon_name(&name).and_then(|name| resolve_icon_path(&name)) {
@@ -4487,10 +4544,148 @@ fn mime_for(path: &Path) -> &'static str {
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
         Some("ico") => "image/x-icon",
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     }
+}
+
+// ---------------------------------------------------------------------------
+// Wallpapers: cache em ~/.cache/spatial-deck/wallpapers
+// ---------------------------------------------------------------------------
+
+const WALLPAPER_LIMIT: usize = 12;
+const WALLPAPER_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+fn wallpaper_dir() -> Option<PathBuf> {
+    dirs::cache_dir().map(|dir| dir.join("spatial-deck").join("wallpapers"))
+}
+
+fn normalize_wallpaper_mode(mode: &str) -> String {
+    match mode {
+        "tile" | "world" | "cover" => mode.to_owned(),
+        _ => "cover".to_owned(),
+    }
+}
+
+fn wallpaper_extension(mime: &str) -> Option<&'static str> {
+    match mime {
+        "image/jpeg" | "image/jpg" => Some("jpg"),
+        "image/png" => Some("png"),
+        "image/webp" => Some("webp"),
+        _ => None,
+    }
+}
+
+/// FNV-1a 64: hash estável do conteúdo para nomear o arquivo.
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Decodifica base64 padrão (com ou sem padding/quebras de linha).
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    let mut output = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buffer: u32 = 0;
+    let mut bits = 0;
+    for byte in input.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            b'\n' | b'\r' | b' ' => continue,
+            _ => return None,
+        };
+        buffer = (buffer << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            output.push(((buffer >> bits) & 0xff) as u8);
+        }
+    }
+    Some(output)
+}
+
+fn wallpaper_files() -> Vec<PathBuf> {
+    let Some(dir) = wallpaper_dir() else {
+        return Vec::new();
+    };
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+            if !matches!(extension.as_str(), "jpg" | "png" | "webp") {
+                return None;
+            }
+            let modified = fs::metadata(&path).ok()?.modified().ok()?;
+            Some((modified, path))
+        })
+        .collect();
+    files.sort_by(|left, right| right.0.cmp(&left.0));
+    files.into_iter().map(|(_, path)| path).collect()
+}
+
+fn wallpaper_gallery() -> Vec<String> {
+    wallpaper_files()
+        .iter()
+        .filter_map(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .map(|name| format!("/wallpaper/{name}"))
+        })
+        .collect()
+}
+
+fn prune_wallpapers() {
+    for path in wallpaper_files().into_iter().skip(WALLPAPER_LIMIT) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+fn wallpaper_path_from_url(url: &str) -> Option<PathBuf> {
+    let name = url.strip_prefix("/wallpaper/")?;
+    if name.is_empty()
+        || name.contains('/')
+        || name.contains("..")
+        || !name
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_'))
+    {
+        return None;
+    }
+    let path = wallpaper_dir()?.join(name);
+    path.is_file().then_some(path)
+}
+
+/// Grava a imagem no cache e devolve a URL `/wallpaper/<hash>.<ext>`.
+fn store_wallpaper(data: &str, mime: &str) -> Option<String> {
+    let extension = wallpaper_extension(mime)?;
+    let bytes = decode_base64(data)?;
+    if bytes.is_empty() || bytes.len() > WALLPAPER_MAX_BYTES {
+        return None;
+    }
+    let dir = wallpaper_dir()?;
+    fs::create_dir_all(&dir).ok()?;
+    let name = format!("{:016x}.{}", hash_bytes(&bytes), extension);
+    let path = dir.join(&name);
+    if !path.is_file() {
+        let temporary = dir.join(format!(".{name}.tmp"));
+        fs::write(&temporary, &bytes).ok()?;
+        fs::rename(&temporary, &path).ok()?;
+    }
+    prune_wallpapers();
+    Some(format!("/wallpaper/{name}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -4848,6 +5043,30 @@ mod resize_tests {
         assert_eq!(percent_decode("org.gnome.Terminal"), "org.gnome.Terminal");
         assert_eq!(percent_decode("a%2Eb%20c"), "a.b c");
         assert_eq!(percent_decode("sem%ZZescape"), "sem%ZZescape");
+    }
+
+    #[test]
+    fn base64_round_trips_known_bytes() {
+        // "hello" em base64, com e sem padding/quebras.
+        assert_eq!(decode_base64("aGVsbG8=").unwrap(), b"hello");
+        assert_eq!(decode_base64("aGVs\nbG8=").unwrap(), b"hello");
+        assert_eq!(decode_base64("").unwrap(), Vec::<u8>::new());
+        assert!(decode_base64("a$b").is_none());
+    }
+
+    #[test]
+    fn wallpaper_hash_is_stable() {
+        assert_eq!(hash_bytes(b"abc"), hash_bytes(b"abc"));
+        assert_ne!(hash_bytes(b"abc"), hash_bytes(b"abd"));
+        assert_eq!(format!("{:016x}", hash_bytes(b"")), "cbf29ce484222325");
+    }
+
+    #[test]
+    fn wallpaper_modes_are_normalized() {
+        assert_eq!(normalize_wallpaper_mode("cover"), "cover");
+        assert_eq!(normalize_wallpaper_mode("tile"), "tile");
+        assert_eq!(normalize_wallpaper_mode("world"), "world");
+        assert_eq!(normalize_wallpaper_mode("qualquer"), "cover");
     }
 
     #[test]

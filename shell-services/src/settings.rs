@@ -22,6 +22,9 @@ pub struct Settings {
     /// Bloqueia a tela após N minutos sem input (0 = desligado).
     #[serde(default)]
     pub lock_after_minutes: u32,
+    /// Papel de parede (JSON opaco: url, mode e geometria).
+    #[serde(default)]
+    pub wallpaper: Option<Value>,
 }
 
 impl Settings {
@@ -55,6 +58,7 @@ impl Settings {
             bar: self.bar.clone(),
             night_light: self.night_light,
             lock_after_minutes: self.lock_after_minutes,
+            wallpaper: self.wallpaper.clone(),
         }
     }
 
@@ -93,6 +97,17 @@ impl Settings {
                 }
                 None => false,
             },
+            "wallpaper" => {
+                if value.is_null() {
+                    self.wallpaper = None;
+                    true
+                } else if value.is_object() {
+                    self.wallpaper = Some(value.clone());
+                    true
+                } else {
+                    false
+                }
+            }
             "lock-after" => match value.as_u64() {
                 Some(minutes) if minutes <= 1440 => {
                     self.lock_after_minutes = minutes as u32;
@@ -139,6 +154,12 @@ mod tests {
         assert!(!settings.set("theme", &serde_json::json!(3)));
         assert!(!settings.set("bar", &serde_json::json!("não é objeto")));
         assert!(!settings.set("night-light", &serde_json::json!("sim")));
+        assert!(settings.set("wallpaper", &serde_json::json!({ "url": "/wallpaper/a.jpg", "mode": "cover" })));
+        assert!(settings.wallpaper.is_some());
+        assert!(settings.set("wallpaper", &Value::Null));
+        assert_eq!(settings.wallpaper, None);
+        assert!(!settings.set("wallpaper", &serde_json::json!("x")));
+
         assert!(!settings.set("lock-after", &serde_json::json!(-1)));
         assert!(!settings.set("lock-after", &serde_json::json!(1441)));
         assert!(!settings.set("inexistente", &serde_json::json!(1)));
@@ -151,6 +172,7 @@ mod tests {
             bar: Some(serde_json::json!({ "hour24": true, "modules": [] })),
             night_light: false,
             lock_after_minutes: 10,
+            wallpaper: Some(serde_json::json!({ "url": "/wallpaper/a.jpg", "mode": "tile" })),
         };
         let json = serde_json::to_string(&settings).unwrap();
         let restored: Settings = serde_json::from_str(&json).unwrap();

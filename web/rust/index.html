@@ -9,6 +9,11 @@
 <body>
   <canvas id="grid" aria-hidden="true"></canvas>
 
+  <div id="wallpaper-cover" class="wallpaper-layer" hidden aria-hidden="true"></div>
+  <div id="wallpaper-world" hidden aria-hidden="true">
+    <div id="wallpaper-world-image" class="wallpaper-layer"></div>
+  </div>
+
   <div id="viewport">
     <svg id="draw-layer" data-tool="pen" aria-label="Camada de desenho do canvas infinito">
       <g id="draw-world"></g>
@@ -232,6 +237,9 @@ screen_y = world_y * scale + offset_y</pre>
       <button id="cc-lock" class="cc-row" type="button" data-cc-action="lock-timeout" title="Bloquear a tela após inatividade">
         <span>Bloqueio automático</span><b id="cc-lock-sub">desligado</b>
       </button>
+      <button id="cc-wallpaper" class="cc-row" type="button" data-cc-action="wallpaper" title="Escolher o papel de parede do canvas">
+        <span>Papel de parede</span><b id="cc-wallpaper-sub">tema</b>
+      </button>
       <button id="cc-session" class="cc-row cc-row--muted" type="button" data-cc-action="session" title="Chega na etapa 8">
         <span>Sessão</span><b>Em breve</b>
       </button>
@@ -381,6 +389,28 @@ screen_y = world_y * scale + offset_y</pre>
       <ul id="layers-images" class="layers-list"></ul>
     </div>
   </section>
+
+  <section id="wallpaper-panel" class="wallpaper-panel" hidden aria-label="Papel de parede">
+    <header class="layers-panel__head">
+      <b>Papel de parede</b>
+      <button id="wallpaper-close" class="panel-btn" type="button" aria-label="Fechar papel de parede">×</button>
+    </header>
+    <div class="wallpaper-panel__body">
+      <div class="wallpaper-modes" role="group" aria-label="Modo do papel de parede">
+        <button class="wallpaper-mode" type="button" data-wallpaper-mode="cover" aria-pressed="true">Cobrir tela</button>
+        <button class="wallpaper-mode" type="button" data-wallpaper-mode="tile" aria-pressed="false">Telha no mundo</button>
+        <button class="wallpaper-mode" type="button" data-wallpaper-mode="world" aria-pressed="false">Imagem no mundo</button>
+      </div>
+      <div class="wallpaper-actions">
+        <button id="wallpaper-choose" class="hud-action" type="button">Escolher imagem…</button>
+        <button id="wallpaper-clear" class="hud-action" type="button">Usar padrão do tema</button>
+      </div>
+      <p class="wallpaper-hint">Cobrir tela fica fixo; telha repete no mundo; mundo é uma imagem ancorada no canvas. O fundo do tema volta em “Usar padrão do tema”.</p>
+      <div id="wallpaper-gallery" class="wallpaper-gallery"></div>
+    </div>
+  </section>
+
+  <input id="wallpaper-input" type="file" accept="image/*" hidden>
 
   <section id="lock-screen" class="lock-screen" hidden aria-label="Tela bloqueada">
     <div class="lock-screen__inner">
