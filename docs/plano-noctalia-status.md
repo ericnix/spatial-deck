@@ -777,8 +777,20 @@ para trazer a janela para frente.
    Medido com A/B: antes `overview_state` não chegava em 5 s; agora responde
    em 0,00 s, com CPU 3,4% visível / 0,5% minimizado (antes 3,8% / 0,0%).
    Captura com a janela oculta responde na hora com `ok: false` + toast.
-4. **Sem injeção de teclas** no ambiente de validação: a tecla `Print` não
-   pôde ser testada por tecla (o caminho IPC, idêntico, está validado) e os
-   campos de horário do agendamento não puderam ser digitados via AT-SPI.
+4. ~~**Sem injeção de teclas**~~ — **RESOLVIDO**: `tools/uinput-key.py`
+   cria um teclado virtual em `/dev/uinput` (userx está no grupo `uinput`) e
+   injeta teclas/acordes reais na sessão. Com isso:
+   - o caminho do screenshot foi validado por tecla de verdade — a `Print`
+     chega ao KWin (que abre o Spectacle), então o atalho interno virou
+     `Ctrl+Alt+P`, testado ponta a ponta (captura gravada em `~/Imágenes/`);
+   - a digitação no shell passou a funcionar: **bug real corrigido**, o shell
+     nunca recebia foco de teclado (só após um clique no canvas); agora ele
+     recebe o foco ao ser adotado e o recebe de volta quando a última janela
+     fecha;
+   - os campos de horário do agendamento foram digitados de verdade
+     (`night_on` 19:00 → 01:00 → 03:00 em `settings.json`). Correções
+     relacionadas: o render da central não regrava o campo enquanto ele está
+     em edição, e a persistência acontece no evento `input` (não só no
+     `change` do blur).
 5. **`cargo clippy`** não está instalado aqui; rodar em outra máquina antes
    de qualquer release.

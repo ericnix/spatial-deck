@@ -293,7 +293,7 @@ ficar acima das janelas.
 | Bluetooth | liga/desliga `Adapter1.Powered` (BlueZ); desabilitado sem adaptador |
 | Não perturbe | mesmo DND da barra (persistido em `notifications.json`) |
 | Night light | liga/desliga o filtro quente do shell (persistido em `night_light`) |
-| Horário do night light | abre o painel de agendamento: checkbox + janela `de`/`até` (`night_auto`, `night_on`, `night_off`) |
+| Horário do night light | abre o painel de agendamento: checkbox + janela `de`/`até` (`night_auto`, `night_on`, `night_off`); os campos recebem digitação real (o shell tem foco de teclado desde que é adotado) |
 | Tema do canvas | os cinco temas, com a precedência da URL documentada |
 | Energia | alterna `PowerProfiles` (power-profiles-daemon/tuned-ppd) |
 | Sessão | abre o menu de sessão (suspender, reiniciar, desligar, sair do desktop) |
@@ -670,7 +670,7 @@ com `Ctrl`).
 
 | Ação | Atalho |
 | --- | --- |
-| Screenshot da saída | `Print` |
+| Screenshot da saída | `Print` ou `Ctrl+Alt+P` |
 | Menu de sessão | `Ctrl+Alt+S` |
 | Visão geral (alterna) | `Ctrl+Alt+O` ou `Ctrl+Shift+O` |
 | Sair da visão geral | `Esc` |
@@ -686,7 +686,10 @@ com `Ctrl`).
 | Brilho (subir/descer) | teclas multimídia `XF86MonBrightness*` |
 
 As teclas multimídia e o `Alt+Tab` canônico costumam ser capturados pelo WM
-hospedeiro antes de chegar ao deck.
+hospedeiro antes de chegar ao deck — e o KWin **captura a `Print`** (atalho do
+Spectacle), por isso existe o `Ctrl+Alt+P`, que passa direto. Para validar
+atalhos e digitação sem teclado físico há `tools/uinput-key.py` (injeta teclas
+reais via `/dev/uinput`, requer o grupo `uinput`).
 
 ### Contrato IPC
 
@@ -789,6 +792,9 @@ ao voltar abaixo do limiar, envia `state: false`. O compositor responde com
   segue vivo atendendo IPC, idle e clientes Wayland (CPU cai para ~0,5%).
   Antes o `eglSwapBuffers` bloqueava esperando buffer e o desktop inteiro
   parava de responder.
+- **Foco de teclado**: o shell recebe o foco assim que é adotado e o recebe
+  de volta quando a última janela interna fecha (antes só um clique no canvas
+  devolvia o foco, e a digitação no launcher/campos ficava muda).
 - `SPATIAL_DECK_WEB_ROOT` pode apontar para outro diretório estático.
 - `cargo test --workspace` (86 testes): `common` cobre o round-trip das
   mensagens IPC e os nomes serializados dos temas; `compositor` cobre a
