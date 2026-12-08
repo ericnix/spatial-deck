@@ -611,42 +611,63 @@ cicla via `power_profile_set`.
 - `Esc` não desbloqueia por design; a saída sem senha é fechar a janela do deck
   no host.
 
-## Etapa 10 — Wallpaper picker no canvas — EM ANDAMENTO (código pronto)
+## Etapa 10 — Wallpaper picker no canvas — CONCLUÍDA
 
-### Feito
+### Entregue
 
-- **Camadas de fundo** no frontend: `#wallpaper-cover` (fixo na tela, acima
-  do grid e abaixo do viewport) e `#wallpaper-world` (dentro do mundo, com a
-  mesma transform do canvas em `apply_transform`), com fade de 300 ms.
-- **Três modos**: `cover` (cobre a viewport, não acompanha pan/zoom), `tile`
-  (telha de 420 px num retângulo de mundo de 16000 px) e `world` (uma imagem
-  ancorada num retângulo de mundo calculado na aplicação).
-- **Galeria**: o compositor guarda em `~/.cache/spatial-deck/wallpapers/`
-  (hash FNV-1a do conteúdo, teto de 16 MB, cache de 12 arquivos) e serve em
-  `GET /wallpaper/<arquivo>` (com `Cache-Control` — o nome é imutável).
+- **Camadas de fundo**: `#wallpaper-cover` (fixo na tela) e
+  `#wallpaper-world` (dentro do mundo, com a mesma transform do canvas em
+  `apply_transform`), com fade de 300 ms.
+- **Três modos**: `cover`, `tile` (telha de 420 px em retângulo de 16000 px)
+  e `world` (imagem ancorada num retângulo calculado na aplicação).
+- **Galeria + cache**: compositor guarda em
+  `~/.cache/spatial-deck/wallpapers/` (hash FNV-1a, teto 16 MB, 12 arquivos)
+  e serve em `GET /wallpaper/<arquivo>` com `Cache-Control`.
 - **IPC**: `set_wallpaper`, `apply_wallpaper`, `clear_wallpaper`,
   `wallpaper_request`, `wallpaper_state`, `wallpaper_gallery` + testes.
-- **Persistência**: chave `wallpaper` no `settings.json` (url, mode, geometria),
-  aplicada na abertura (`settings_state`).
-- **UI**: painel "Papel de parede" (aberto pela central de controle), chips de
-  modo, "Escolher imagem…" (lê o arquivo, reduz para 2560 px e envia JPEG
-  base64), "Usar padrão do tema" e grade da galeria.
+- **Persistência**: chave `wallpaper` no `settings.json` (url, modo,
+  geometria), restaurada na abertura.
+- **UI**: painel "Papel de parede" na central de controle (modos, seletor de
+  arquivos com redução para 2560 px, "Usar padrão do tema", galeria).
+- **Nota no README** (seção "Papel de parede") e 4 capturas atuais em
+  `docs/screenshots/rust-*.png` (canvas, central de controle, wallpaper,
+  bloqueio).
 
-### Evidências parciais
+### Bug encontrado e corrigido na validação
 
-- `set_wallpaper` com JPEG de teste → arquivo no cache
-  (`e0d15ed2c885bd2e.jpg`), `wallpaper salvo` no log, `settings.json` com a
-  escolha e `GET /wallpaper/…` devolvendo 200 `image/jpeg` byte a byte.
-- Telha e modo mundo aplicados pela UI (chips de modo) e persistidos; o modo
-  mundo gravou geometria (x/y/w/h) coerente com a viewport.
+O fade usava `setTimeout(…, 20)` para voltar a `opacity: 1`. Quando o
+wallpaper era aplicado **logo na carga da página** (via `settings_state`), o
+timer não completava e a camada ficava permanentemente invisível
+(`opacity: 0` — confirmado por sonda no `localStorage`). Trocado por animação
+CSS (`wallpaper-fade`), que não depende de JS.
 
-### Pendente (para fechar a etapa)
+### Evidências (08/12/2026)
 
-- Validação de reinício (a escolha restaurada ao abrir) e da transição de
-  tema; capturas de tela atuais (as de `docs/screenshots/` são da
-  implementação C antiga); nota no README; revisão do `fit`/zoom com imagem
-  no mundo após pan longo.
+- **Reinício**: `settings.json` preservado antes/depois (url, modo e
+  geometria) e, após o fix, o wallpaper renderiza no boot (magenta medido
+  427×397 na captura).
+- **Transição de tema**: com wallpaper ativo, `minimalist`, `nord` e
+  `default` mantiveram a imagem (mesma caixa 427×397 nos três).
+- **Limpeza**: `clear_wallpaper` → sem imagem na captura e `wallpaper: null`
+  no settings.
+- **Pan/zoom no modo mundo**: retângulo de teste medido antes/depois —
+  `x` previsto 711 = medido 711; com `scale 1.5 / offset (-1400,-420)` a
+  faixa prevista 0..307 ≈ medida 5..300 (a diferença é o toolbar/cartões
+  cobrindo). A camada recebe a mesma transform que o `#world`.
+- **HTTP**: `GET /wallpaper/<hash>` devolve 200, `image/jpeg` e os bytes
+  exatos do arquivo local.
+- **Cache**: 4 arquivos no diretório (limite 12).
+- `cargo test --workspace`: **26** (common) + **23** (compositor) + **3**
+  (frontend/calc) + **30** (services) verdes; `cargo build --workspace` limpo.
+
+### Limitações
+
+- O seletor de arquivos nativo não pôde ser automatizado (só o caminho IPC);
+  validação manual pendente de quem usa a UI.
+- As capturas antigas de `docs/screenshots/` (implementação C) foram mantidas
+  como histórico; as atuais usam prefixo `rust-`.
 
 ## Próxima etapa
 
-Etapa 10 — wallpaper picker no canvas (em andamento, ver acima).
+Etapa 11 — screencopy + `spatial-deck-shot`, night light, docs finais e
+revisão (única etapa restante do plano).

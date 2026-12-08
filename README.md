@@ -36,6 +36,8 @@ gtk-layer-shell) continua no repositório como referência.
   na barra.
 - **Cinco temas**: Padrão, Minimalista, Minimalista Negro, Ferro Oxidado e
   Nord.
+- **Papel de parede** no canvas: cobrir a tela, telha no mundo ou imagem
+  ancorada no mundo, com galeria e persistência nos settings.
 - **Janela aninhada redimensionável** (mínimo 720×480): o compositor
   reconfigura a saída e o desktop inteiro acompanha.
 
@@ -548,6 +550,32 @@ Com a ferramenta de seleção, uma imagem selecionada mostra **alças nos quatro
 cantos**: arraste para redimensionar mantendo a proporção. O deslocamento do
 arrasto (`data-tx/ty`) é incorporado ao iniciar o resize, então a imagem não
 salta.
+
+### Papel de parede
+
+O canvas aceita uma imagem de fundo em três modos, escolhidos no painel
+**Papel de parede** (aberto pela central de controle):
+
+| Modo | Comportamento |
+| --- | --- |
+| `cover` | fixa na tela, não acompanha pan/zoom |
+| `tile` | telha de 420 px repetindo no mundo, acompanha pan/zoom |
+| `world` | imagem ancorada num retângulo de mundo, acompanha pan/zoom |
+
+- **Escolher imagem…** abre o seletor de arquivos: a imagem é reduzida para
+  no máximo 2560 px e enviada em JPEG (base64) ao compositor.
+- O compositor guarda em `~/.cache/spatial-deck/wallpapers/` (hash FNV-1a do
+  conteúdo, teto de 16 MB, cache de 12 arquivos) e serve em
+  `GET /wallpaper/<arquivo>` com `Cache-Control` — o nome é imutável.
+- **Galeria**: as últimas imagens ficam no painel; clicar reaplica no modo
+  atual. `Usar padrão do tema` volta ao fundo do tema.
+- A escolha (url, modo e geometria) fica em `settings.json` na chave
+  `wallpaper` e é restaurada na abertura.
+- A entrada usa animação CSS (`wallpaper-fade`): um `setTimeout` podia não
+  completar na carga da página e deixar a camada em `opacity: 0`.
+
+Capturas em `docs/screenshots/`: `rust-wallpaper.png`, `rust-canvas.png`,
+`rust-control-center.png` e `rust-lock.png`.
 
 ### XWayland
 

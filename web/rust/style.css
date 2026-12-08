@@ -2119,6 +2119,11 @@ html[data-locked="1"] #toast {
 
 /* -------------------------------------------------------- papel de parede */
 
+@keyframes wallpaper-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 #wallpaper-cover {
   position: fixed;
   inset: 0;
@@ -2128,7 +2133,7 @@ html[data-locked="1"] #toast {
   background-repeat: no-repeat;
   background-size: cover;
   opacity: 1;
-  transition: opacity .3s ease;
+  animation: wallpaper-fade .3s ease both;
 }
 #wallpaper-world {
   position: fixed;
@@ -2147,7 +2152,7 @@ html[data-locked="1"] #toast {
   background-position: 0 0;
   background-repeat: repeat;
   opacity: 1;
-  transition: opacity .3s ease;
+  animation: wallpaper-fade .3s ease both;
 }
 #wallpaper-cover[hidden],
 #wallpaper-world[hidden] { display: none; }

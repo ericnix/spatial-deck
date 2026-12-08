@@ -5934,22 +5934,15 @@ fn world_wallpaper_geometry() -> (f64, f64, f64, f64) {
     })
 }
 
+/// Reinicia a animação de entrada (CSS `wallpaper-fade`). A animação é pura
+/// CSS de propósito: um `setTimeout` podia não completar quando o wallpaper
+/// era aplicado logo na carga da página, deixando a camada em `opacity: 0`.
 fn fade_in(element: &Element) {
     let Ok(html) = element.clone().dyn_into::<web_sys::HtmlElement>() else {
         return;
     };
-    let _ = html.style().set_property("opacity", "0");
-    let Some(window) = web_sys::window() else {
-        return;
-    };
-    let callback = Closure::<dyn FnMut()>::new(move || {
-        let _ = html.style().set_property("opacity", "1");
-    });
-    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(
-        callback.as_ref().unchecked_ref(),
-        20,
-    );
-    callback.forget();
+    let _ = html.style().remove_property("animation-name");
+    let _ = html.style().set_property("animation-name", "wallpaper-fade");
 }
 
 fn apply_wallpaper(document: &Document, config: Option<WallpaperConfig>) {
