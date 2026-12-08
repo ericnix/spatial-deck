@@ -689,6 +689,32 @@ CSS (`wallpaper-fade`), que não depende de JS.
   0.7 → `grim`/`wf-recorder`/`padrao-shot` não funcionam contra este
   compositor; implementação manual do protocolo ficaria grande demais.
 
+### (b) Night light — CONCLUÍDO
+
+- **Efeito**: filtro CSS quente (`sepia/saturate/hue-rotate/brightness`) em
+  `html[data-night="1"] body > *`. Aplicado nos elementos de topo porque em
+  `html` o WebKit ignora o filtro e em `body` criaria um containing block que
+  quebraria os `position: fixed`.
+- **Sem gamma no aninhado**: o Smithay 0.7 não expõe `zwlr-gamma-control`, então
+  não há rampa de gamma; a limitação está no título do tile e na nota do painel
+  ("simulado no modo aninhado"). Janelas reais (superfícies do compositor)
+  ficam de fora do filtro.
+- **Tile liga de verdade**: `apply_night_light` seta o atributo, persiste em
+  `night_light` e o render do tile mostra `ligado`/`desligado`.
+- **Agendamento simples**: `night_auto` + janela `night_on`/`night_off`
+  (`HH:MM`, validado no serviço) em `SettingsState` (com `#[serde(default)]`
+  para mensagens antigas). Painel "Horário do night light" na central com
+  checkbox e dois `<input type="time">`; o compositor... não — o **frontend**
+  reavalia a cada 60 s (`setInterval`) e na chegada dos settings. Janela que
+  atravessa a meia-noite (19:00→07:00) fica ligada fora do intervalo normal.
+  Clique manual no tile desliga o agendamento (o manual manda).
+- **Lógica testada no host** em `frontend/src/night.rs` (7 testes): parsing de
+  `HH:MM` e janelas no mesmo dia, cruzando meia-noite e vazia.
+- **Validação ao vivo**: janela `00:00–23:59` → liga no restart; `19:00–07:00`
+  → desliga; clique manual → liga e zera `night_auto`. Os campos de horário
+  não puderam ser digitados via AT-SPI (sem injeção de teclas) — o estado é
+  persistido e reavaliado corretamente.
+
 ### Limitação conhecida (pré-existente)
 
 Com a janela do deck atrás de outras, o loop principal do compositor trava no

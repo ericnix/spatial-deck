@@ -28,6 +28,16 @@ pub const OVERVIEW_MARGIN_X: i32 = 32;
 /// Espaço entre as células da grade.
 pub const OVERVIEW_GAP: i32 = 16;
 
+/// Início padrão da janela do night light (19:00).
+fn default_night_on() -> String {
+    "19:00".to_owned()
+}
+
+/// Fim padrão da janela do night light (07:00).
+fn default_night_off() -> String {
+    "07:00".to_owned()
+}
+
 /// Mensagens trocadas pelo compositor, pelo socket Unix e pelo WebSocket.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -283,6 +293,13 @@ pub enum IpcMessage {
         /// JSON do layout da barra, opaco para os serviços.
         bar: Option<serde_json::Value>,
         night_light: bool,
+        /// Agendamento do night light (janela `night_on`..`night_off`, HH:MM).
+        #[serde(default)]
+        night_auto: bool,
+        #[serde(default = "default_night_on")]
+        night_on: String,
+        #[serde(default = "default_night_off")]
+        night_off: String,
         /// Bloqueia a tela após N minutos sem input (0 = desligado).
         lock_after_minutes: u32,
         /// Papel de parede escolhido (JSON opaco: url, mode e geometria).
@@ -1143,12 +1160,27 @@ mod tests {
             theme: Some("nord".into()),
             bar: Some(serde_json::json!({ "hour24": true })),
             night_light: false,
+            night_auto: true,
+            night_on: "21:30".into(),
+            night_off: "06:45".into(),
             lock_after_minutes: 5,
             wallpaper: Some(serde_json::json!({ "url": "/wallpaper/a.jpg", "mode": "cover" })),
         };
         let json = settings.to_json().unwrap();
         assert!(json.contains("\"type\":\"settings_state\""));
         assert_eq!(IpcMessage::from_json(&json).unwrap(), settings);
+
+        // Mensagem antiga, sem as chaves novas de agendamento: continua válida.
+        let legacy = r#"{"type":"settings_state","theme":"nord","bar":null,"night_light":false,"lock_after_minutes":0,"wallpaper":null}"#;
+        let legacy = IpcMessage::from_json(legacy).unwrap();
+        match legacy {
+            IpcMessage::SettingsState { night_auto, night_on, night_off, .. } => {
+                assert!(!night_auto);
+                assert_eq!(night_on, "19:00");
+                assert_eq!(night_off, "07:00");
+            }
+            other => panic!("esperava settings_state, veio {other:?}"),
+        }
 
         let set = IpcMessage::SetSetting {
             key: "theme".into(),

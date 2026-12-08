@@ -210,9 +210,9 @@ screen_y = world_y * scale + offset_y</pre>
         <span class="cc-tile__dot"></span>
         <span class="cc-tile__text"><b>Não perturbe</b><small id="cc-dnd-sub">Desligado</small></span>
       </button>
-      <button id="cc-night" class="cc-tile" type="button" data-cc-action="night-light" aria-pressed="false" title="Placeholder: gamma real na etapa 11">
+      <button id="cc-night" class="cc-tile" type="button" data-cc-action="night-light" aria-pressed="false" title="Filtro quente no shell (no aninhado não há gamma)">
         <span class="cc-tile__dot"></span>
-        <span class="cc-tile__text"><b>Night light</b><small id="cc-night-sub">Em breve</small></span>
+        <span class="cc-tile__text"><b>Night light</b><small id="cc-night-sub">desligado</small></span>
       </button>
     </div>
 
@@ -237,6 +237,9 @@ screen_y = world_y * scale + offset_y</pre>
       <button id="cc-lock" class="cc-row" type="button" data-cc-action="lock-timeout" title="Bloquear a tela após inatividade">
         <span>Bloqueio automático</span><b id="cc-lock-sub">desligado</b>
       </button>
+      <button id="cc-night-schedule" class="cc-row" type="button" data-cc-action="night-schedule" title="Ligar o night light automaticamente em um horário">
+        <span>Horário do night light</span><b id="cc-night-schedule-sub">desligado</b>
+      </button>
       <button id="cc-wallpaper" class="cc-row" type="button" data-cc-action="wallpaper" title="Escolher o papel de parede do canvas">
         <span>Papel de parede</span><b id="cc-wallpaper-sub">tema</b>
       </button>
@@ -245,6 +248,13 @@ screen_y = world_y * scale + offset_y</pre>
       </button>
     </div>
   </section>
+
+    <div id="cc-night-schedule-panel" class="cc-schedule" hidden>
+      <label class="bar-settings__check"><input id="cc-night-auto" type="checkbox"> Agendamento</label>
+      <label class="cc-schedule__range">de <input id="cc-night-on" type="time" value="19:00"></label>
+      <label class="cc-schedule__range">até <input id="cc-night-off" type="time" value="07:00"></label>
+      <small class="cc-schedule__note">Simulado no modo aninhado: filtro quente no shell (sem gamma no compositor).</small>
+    </div>
 
   <section id="session-menu" class="session-menu" hidden role="dialog" aria-label="Menu de sessão">
     <header class="session-menu__head">

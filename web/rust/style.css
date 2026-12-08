@@ -2223,3 +2223,56 @@ html[data-locked="1"] #toast {
   font-size: 10px;
   text-align: center;
 }
+
+/* ------------------------------------------------------- night light */
+
+/* No modo aninhado não existe gamma no compositor (o Smithay 0.7 não expõe
+   zwlr-gamma-control), então o efeito é um filtro quente sobre o shell.
+   Janelas reais, que são superfícies do compositor, ficam de fora — limitação
+   documentada até a etapa 11 entregar gamma real no modo direto. */
+/* Filtra os elementos de topo (um a um): aplicar em `html` é ignorado pelo
+   WebKit e aplicar em `body` criaria um containing block que quebraria os
+   `position: fixed` (inset: 0) dos filhos. */
+html[data-night="1"] body > * {
+  filter: sepia(.42) saturate(1.18) hue-rotate(-8deg) brightness(.93) contrast(1.03);
+}
+
+
+/* ------------------------------------------------- agendamento night light */
+
+.cc-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--hud-bg);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.cc-schedule__range {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted, var(--ink));
+}
+
+.cc-schedule input[type="time"] {
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.cc-schedule__note {
+  flex-basis: 100%;
+  color: var(--muted, var(--ink));
+  opacity: .8;
+  font-size: 11px;
+}

@@ -11,6 +11,9 @@ mod web;
 /// Calculadora da busca do launcher (puro Rust, testável no host).
 pub mod calc;
 
+/// Janela horária do night light (puro Rust, testável no host).
+pub mod night;
+
 #[cfg(target_arch = "wasm32")]
 pub mod minimalist_theme;
 

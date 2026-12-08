@@ -29,7 +29,11 @@ use web_sys::{
     PointerEvent, WebSocket, WheelEvent, Window,
 };
 
-use crate::{drawing, minimalist_dark_theme, minimalist_theme};
+use crate::{
+    drawing, minimalist_dark_theme,
+    night::{night_window_active, parse_hhmm},
+    minimalist_theme,
+};
 
 const WS_URL: &str = "ws://127.0.0.1:7337";
 const THEME_KEY: &str = "spatial-deck.theme";
@@ -291,6 +295,10 @@ struct State {
     power_active: String,
     power_profiles: Vec<String>,
     night_light: bool,
+    /// Agendamento do night light: janela `night_on`..`night_off` (HH:MM).
+    night_auto: bool,
+    night_on: String,
+    night_off: String,
     /// O tema veio de `?theme=`, que tem precedência sobre o settings.json.
     theme_from_url: bool,
     /// Tela bloqueada (o compositor esconde as janelas e captura o input).
@@ -367,6 +375,9 @@ impl Default for State {
             power_active: String::new(),
             power_profiles: Vec::new(),
             night_light: false,
+            night_auto: false,
+            night_on: "19:00".to_owned(),
+            night_off: "07:00".to_owned(),
             theme_from_url: false,
             locked: false,
             lock_after_minutes: 0,
@@ -418,6 +429,7 @@ pub fn start() -> Result<(), JsValue> {
     setup_tray_media(&document)?;
     setup_system(&document)?;
     setup_control_center(&window, &document)?;
+    setup_night_schedule(&window, &document)?;
     setup_session_menu(&document)?;
     setup_lock_screen(&document)?;
     setup_wallpaper(&window, &document)?;
@@ -2252,10 +2264,22 @@ fn handle_server_message(text: &str) {
             theme,
             bar,
             night_light,
+            night_auto,
+            night_on,
+            night_off,
             lock_after_minutes,
             wallpaper,
         } => {
-            apply_settings(theme, bar, night_light, lock_after_minutes, wallpaper);
+            apply_settings(
+                theme,
+                bar,
+                night_light,
+                night_auto,
+                night_on,
+                night_off,
+                lock_after_minutes,
+                wallpaper,
+            );
         }
         IpcMessage::WallpaperState { url, mode } => {
             if let Some(document) = web_sys::window().and_then(|window| window.document()) {
@@ -4745,16 +4769,34 @@ fn setup_control_center(window: &Window, document: &Document) -> Result<(), JsVa
                     send_message(&IpcMessage::DndState { active });
                     render_control_center(&document_for_click);
                 }
+                "night-schedule" => {
+                    if let Some(panel) = document_for_click.get_element_by_id("cc-night-schedule-panel")
+                    {
+                        if panel.has_attribute("hidden") {
+                            let _ = panel.remove_attribute("hidden");
+                        } else {
+                            let _ = panel.set_attribute("hidden", "");
+                        }
+                    }
+                }
                 "night-light" => {
-                    let enabled = STATE.with(|state| {
-                        let mut state = state.borrow_mut();
-                        state.night_light = !state.night_light;
-                        state.night_light
-                    });
+                    let enabled = STATE.with(|state| !state.borrow().night_light);
+                    // O clique manual assume: desliga o agendamento para não
+                    // brigar com o horário.
+                    let was_auto =
+                        STATE.with(|state| std::mem::replace(&mut state.borrow_mut().night_auto, false));
+                    if was_auto {
+                        persist_setting("night-auto", serde_json::Value::Bool(false));
+                    }
+                    apply_night_light(&document_for_click, enabled);
                     persist_setting("night-light", serde_json::Value::Bool(enabled));
                     show_toast(
                         &document_for_click,
-                        "Night light será aplicado no compositor na etapa 11.",
+                        if enabled {
+                            "Night light ligado (filtro quente no shell)."
+                        } else {
+                            "Night light desligado."
+                        },
                     );
                     render_control_center(&document_for_click);
                 }
@@ -4951,6 +4993,9 @@ fn render_control_center(document: &Document) {
         power_available,
         power_active,
         night_light,
+        night_auto,
+        night_on,
+        night_off,
         dnd,
         volume_available,
         volume_percent,
@@ -4975,6 +5020,9 @@ fn render_control_center(document: &Document) {
             state.power_available,
             state.power_active.clone(),
             state.night_light,
+            state.night_auto,
+            state.night_on.clone(),
+            state.night_off.clone(),
             state.dnd,
             state.volume_available,
             state.volume_percent,
@@ -5027,7 +5075,7 @@ fn render_control_center(document: &Document) {
         document,
         "cc-night",
         night_light,
-        if night_light { "Prévia" } else { "Em breve" },
+        if night_light { "ligado" } else { "desligado" },
     );
 
     if let Some(button) = document.get_element_by_id("cc-power") {
@@ -5068,6 +5116,30 @@ fn render_control_center(document: &Document) {
             format!("{lock_after_minutes} min")
         };
         let _ = sub.set_text_content(Some(&text));
+    }
+
+    if let Some(sub) = document.get_element_by_id("cc-night-schedule-sub") {
+        let text = if night_auto {
+            format!("{night_on}–{night_off}")
+        } else {
+            "desligado".to_owned()
+        };
+        let _ = sub.set_text_content(Some(&text));
+    }
+    if let Some(element) = document.get_element_by_id("cc-night-auto") {
+        if let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() {
+            input.set_checked(night_auto);
+        }
+    }
+    if let Some(element) = document.get_element_by_id("cc-night-on") {
+        if let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() {
+            input.set_value(&night_on);
+        }
+    }
+    if let Some(element) = document.get_element_by_id("cc-night-off") {
+        if let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() {
+            input.set_value(&night_off);
+        }
     }
 
     for (row, available) in [
@@ -5148,6 +5220,9 @@ fn apply_settings(
     theme: Option<String>,
     bar: Option<serde_json::Value>,
     night_light: bool,
+    night_auto: bool,
+    night_on: String,
+    night_off: String,
     lock_after_minutes: u32,
     wallpaper: Option<serde_json::Value>,
 ) {
@@ -5161,9 +5236,14 @@ fn apply_settings(
     let theme_from_url = STATE.with(|state| state.borrow().theme_from_url);
     STATE.with(|state| {
         let mut state = state.borrow_mut();
-        state.night_light = night_light;
         state.lock_after_minutes = lock_after_minutes;
+        state.night_auto = night_auto;
+        state.night_on = night_on;
+        state.night_off = night_off;
     });
+    apply_night_light(&document, night_light);
+    // Se o horário pedido está dentro da janela, o agendamento manda.
+    evaluate_night_schedule(&document);
 
     match wallpaper {
         Some(value) => {
@@ -5276,6 +5356,68 @@ fn show_osd(document: &Document, kind: &str, percent: u8, muted: bool) {
 thread_local! {
     /// Ação destrutiva aguardando confirmação (Reiniciar/Desligar).
     static SESSION_PENDING: RefCell<Option<SessionActionKind>> = const { RefCell::new(None) };
+}
+
+/// Painel de agendamento do night light: liga/desliga o horário, ajusta a
+/// janela e reavalia o filtro a cada minuto.
+fn setup_night_schedule(window: &Window, document: &Document) -> Result<(), JsValue> {
+    let Some(auto_element) = document.get_element_by_id("cc-night-auto") else {
+        return Ok(());
+    };
+    let auto: web_sys::HtmlInputElement = auto_element.dyn_into()?;
+    let on: web_sys::HtmlInputElement = document
+        .get_element_by_id("cc-night-on")
+        .ok_or_else(|| JsValue::from_str("#cc-night-on ausente"))?
+        .dyn_into()?;
+    let off: web_sys::HtmlInputElement = document
+        .get_element_by_id("cc-night-off")
+        .ok_or_else(|| JsValue::from_str("#cc-night-off ausente"))?
+        .dyn_into()?;
+
+    let document_for_auto = document.clone();
+    let auto_input = auto.clone();
+    let on_auto = Closure::<dyn FnMut()>::new(move || {
+        let enabled = auto_input.checked();
+        STATE.with(|state| state.borrow_mut().night_auto = enabled);
+        persist_setting("night-auto", serde_json::Value::Bool(enabled));
+        evaluate_night_schedule(&document_for_auto);
+        render_control_center(&document_for_auto);
+    });
+    auto.add_event_listener_with_callback("change", on_auto.as_ref().unchecked_ref())?;
+    std::mem::forget(on_auto);
+
+    for (input, key) in [(on.clone(), "night-on"), (off.clone(), "night-off")] {
+        let document_for_input = document.clone();
+        let listener = input.clone();
+        let callback = Closure::<dyn FnMut()>::new(move || {
+            let value = listener.value();
+            STATE.with(|state| {
+                let mut state = state.borrow_mut();
+                if key == "night-on" {
+                    state.night_on = value.clone();
+                } else {
+                    state.night_off = value.clone();
+                }
+            });
+            persist_setting(key, serde_json::Value::String(value));
+            evaluate_night_schedule(&document_for_input);
+            render_control_center(&document_for_input);
+        });
+        input.add_event_listener_with_callback("change", callback.as_ref().unchecked_ref())?;
+        std::mem::forget(callback);
+    }
+
+    // Relógio do agendamento: reavalia a cada minuto.
+    let document_for_tick = document.clone();
+    let tick = Closure::<dyn FnMut()>::new(move || evaluate_night_schedule(&document_for_tick));
+    let _ = window.set_interval_with_callback_and_timeout_and_arguments(
+        tick.as_ref().unchecked_ref(),
+        60_000,
+        &js_sys::Array::new(),
+    );
+    std::mem::forget(tick);
+
+    Ok(())
 }
 
 fn setup_session_menu(document: &Document) -> Result<(), JsValue> {
@@ -5471,6 +5613,45 @@ fn hide_session_confirmation(document: &Document) {
 // ---------------------------------------------------------------------------
 // Tela de bloqueio
 // ---------------------------------------------------------------------------
+
+/// Liga/desliga o night light (filtro quente no shell).
+fn apply_night_light(document: &Document, enabled: bool) {
+    STATE.with(|state| state.borrow_mut().night_light = enabled);
+    if let Ok(root) = document_element(document) {
+        if enabled {
+            let _ = root.set_attribute("data-night", "1");
+        } else {
+            let _ = root.remove_attribute("data-night");
+        }
+    }
+}
+
+/// Minutos desde meia-noite no relógio local.
+fn minutes_now() -> u32 {
+    let now = js_sys::Date::new_0();
+    now.get_hours() as u32 * 60 + now.get_minutes() as u32
+}
+
+/// Aplica o agendamento (só quando está ligado): liga/desliga o filtro e
+/// persiste, para o tile e os serviços acompanharem.
+fn evaluate_night_schedule(document: &Document) {
+    let (auto, from, to) = STATE.with(|state| {
+        let state = state.borrow();
+        (state.night_auto, state.night_on.clone(), state.night_off.clone())
+    });
+    if !auto {
+        return;
+    }
+    let (Some(from), Some(to)) = (parse_hhmm(&from), parse_hhmm(&to)) else {
+        return;
+    };
+    let desired = night_window_active(minutes_now(), from, to);
+    if STATE.with(|state| state.borrow().night_light) != desired {
+        apply_night_light(document, desired);
+        persist_setting("night-light", serde_json::Value::Bool(desired));
+        render_control_center(document);
+    }
+}
 
 fn setup_lock_screen(document: &Document) -> Result<(), JsValue> {
     if let Ok(form) = by_id(document, "lock-form") {
@@ -6990,3 +7171,4 @@ fn set_status(text: &str) {
     };
     let _ = set_text(&document, "status", text);
 }
+
