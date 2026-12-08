@@ -29,6 +29,9 @@ smithay = { version = "0.7", default-features = false, features = [
 ] }
 tokio.workspace = true
 tokio-tungstenite = "0.30"
+bitflags = "2"
+wayland-backend = "0.3"
+wayland-scanner = "0.31"
 tracing.workspace = true
 tracing-subscriber.workspace = true
 

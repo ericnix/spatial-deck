@@ -27,6 +27,7 @@ use std::{
 
 mod canvas_render;
 mod minimalist_render;
+mod screencopy;
 
 use anyhow::{Context, Result};
 use canvas_render::{scaled_window_elements, ScaledSurfaceElement};
@@ -502,6 +503,10 @@ struct App {
     /// Último `submit` concluído. Se está velho, o host parou de nos mandar
     /// frame callbacks (janela oculta) e não há quadro novo para capturar.
     presented_at: Option<Instant>,
+    /// Pedidos `wlr-screencopy` (grim) esperando o próximo render.
+    screencopy: Vec<screencopy::ScreencopyRequest>,
+    /// Alguém precisa de um quadro novo (captura wlr-screencopy, ...).
+    needs_redraw: bool,
     /// Tela bloqueada: só o shell é desenhado e recebe input.
     locked: bool,
     /// Foco de teclado salvo ao bloquear, restaurado no desbloqueio.
@@ -619,6 +624,8 @@ impl App {
             exit_requested: false,
             pending_screenshot: None,
             presented_at: None,
+            screencopy: Vec::new(),
+            needs_redraw: false,
             locked: false,
             lock_focus: None,
             lock_after_minutes: 0,
@@ -3372,6 +3379,14 @@ fn run_compositor(
         .with_context(|| format!("falha ao criar socket Wayland '{WAYLAND_SOCKET_NAME}'"))?;
 
     let mut state = App::new(&display_handle, ipc, broadcast)?;
+
+    // `wlr-screencopy` não existe no Smithay 0.7: o protocolo é nosso
+    // (ver `screencopy.rs`),版本 anunciada =1 (só wl_shm).
+    display_handle.create_global::<
+        App,
+        screencopy::protocol::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
+        (),
+    >(screencopy::SCREENCOPY_VERSION, ());
     let mut clients = Vec::new();
 
     // XWayland é opcional: se não estiver instalado ou falhar, o desktop
@@ -3854,6 +3869,11 @@ fn run_compositor(
         display.dispatch_clients(&mut state)?;
         display.flush_clients()?;
 
+        // Captura wlr-screencopy (ou outro pedido) exigindo um quadro novo.
+        if std::mem::take(&mut state.needs_redraw) {
+            backend.window().request_redraw();
+        }
+
         state.flush_cluster_frame();
 
         // Sem quadro novo não há nada a desenhar. O `WinitEvent::Redraw`
@@ -4071,21 +4091,34 @@ fn run_compositor(
 
             let _ = frame.finish()?;
 
-            // Screenshot pendente (Print ou IPC): o back buffer ainda tem o
-            // frame acabado de renderizar (o `submit` acontece depois).
-            if let Some(path) = state.pending_screenshot.take() {
+            // Readback do back buffer com o frame acabado de renderizar (o
+            // `submit` acontece depois): atende o screenshot (Print/IPC) e as
+            // capturas `wlr-screencopy` (grim) no mesmo passe.
+            let precisa_ler =
+                state.pending_screenshot.is_some() || !state.screencopy.is_empty();
+            if precisa_ler {
                 let (width, height) = (size.w, size.h);
                 match capture_rgba(renderer, &framebuffer, width, height) {
-                    Ok(rgba) => screenshot = Some((path, width, height, rgba)),
+                    Ok(rgba) => {
+                        if !state.screencopy.is_empty() {
+                            state.complete_screencopy(&rgba, size);
+                        }
+                        if let Some(path) = state.pending_screenshot.take() {
+                            screenshot = Some((path, width, height, rgba));
+                        }
+                    }
                     Err(error) => {
                         warn!(%error, "falha ao capturar a saída");
-                        let _ = state.broadcast.send((
-                            IPC_SOURCE_COMPOSITOR,
-                            IpcMessage::ScreenshotSaved {
-                                path: path.display().to_string(),
-                                ok: false,
-                            },
-                        ));
+                        state.fail_screencopy();
+                        if let Some(path) = state.pending_screenshot.take() {
+                            let _ = state.broadcast.send((
+                                IPC_SOURCE_COMPOSITOR,
+                                IpcMessage::ScreenshotSaved {
+                                    path: path.display().to_string(),
+                                    ok: false,
+                                },
+                            ));
+                        }
                     }
                 }
 
@@ -4095,7 +4128,7 @@ fn run_compositor(
                 // tocar no conteúdo do back buffer; sem isso o `submit`
                 // falha com EGL_BAD_SURFACE e o compositor cai.
                 match renderer.render(&mut framebuffer, size, Transform::Flipped180) {
-                    Ok(mut empty_frame) => {
+                    Ok(empty_frame) => {
                         let _ = empty_frame.finish();
                     }
                     Err(error) => {

@@ -374,8 +374,29 @@ cargo build -p spatial-deck-shot
   um toast com o arquivo gravado.
 - Implementação: `ExportMem::copy_framebuffer` + `map_texture` do Smithay
   (readback do framebuffer) em thread separada, gravando com o crate `png`.
-  O Smithay 0.7 **não** tem `wlr-screencopy`, então `grim`/`wf-recorder` não
-  enxergam este compositor (ver pendências no status do plano).
+
+### Captura por cliente (`wlr-screencopy`)
+
+O Smithay 0.7 **não** publica `wlr-screencopy-unstable-v1`, então o protocolo
+é nosso: o XML fica em `compositor/protocols/` e as ligações são geradas com
+`wayland-scanner` (`compositor/src/screencopy.rs`). Assim clientes externos
+enxergam a saída do compositor:
+
+```sh
+WAYLAND_DISPLAY=spatial-deck grim foto.png          # saída inteira
+WAYLAND_DISPLAY=spatial-deck grim -g "100,50 300x200" recorte.png
+WAYLAND_DISPLAY=spatial-deck grim -t jpeg -l 3 foto.jpg
+```
+
+- Anunciado: versão 1, buffer `wl_shm` `XRGB8888` (o que `grim` pede);
+  dmabuf e composição do cursor (`-c`) não são oferecidos.
+- `capture_output` e `capture_output_region` funcionam; a região é recortada
+  aos limites da saída e validada pixel a pixel contra o screenshot próprio
+  (RMSE 0 na região, 0,3% na saída inteira).
+- Com a janela do deck oculta/minimizada a cópia responde `failed` em ~0,2 s
+  (mesma razão do screenshot: sem frame callback não há quadro novo).
+- `wf-recorder`/gravadores de tela não estão instalados aqui; o caminho shm do
+  protocolo é o mesmo, mas a gravação em si continua fora do escopo.
 - **Com a janela do deck oculta/minimizada** o pedido é respondido na hora
   com `screenshot_saved { ok: false }` e um toast pedindo para trazer o deck
   para frente: sem frame callback do host não há quadro novo, e renderizar
@@ -754,13 +775,10 @@ ao voltar abaixo do limiar, envia `state: false`. O compositor responde com
 - O compositor mantém `wl_seat`, teclado e ponteiro básicos e já implementa
   `wlr-layer-shell`, `ext-foreign-toplevel-list` e `xdg-activation`. Ainda não
   há `text-input`: clientes que dependem dele avisam no stderr.
-- **Screencopy**: o Smithay 0.7 **não** implementa
-  `wlr-screencopy-unstable-v1`, então `grim`, `wf-recorder` e afins não
-  enxergam este compositor. A captura é feita pelo próprio compositor
-  (`ExportMem::copy_framebuffer` + `map_texture`) e exposta pela tecla `Print`
-  e pelo IPC — ver [Screenshot da saída](#screenshot-da-saída). Implementar o
-  protocolo à mão ficaria grande demais: pendência registrada no status do
-  plano.
+- **Screencopy**: o Smithay 0.7 não traz `wlr-screencopy-unstable-v1`, mas o
+  protocolo foi implementado à mão (ver acima) — `grim` funciona contra o
+  compositor. `wf-recorder` não está instalado aqui e a gravação de tela não
+  foi implementada.
 - **Limitações do modo aninhado**: night light é um filtro CSS no shell (sem
   `zwlr-gamma-control`, então janelas reais ficam de fora); sem injeção de
   teclas o campo de horário do agendamento não pode ser digitado via AT-SPI

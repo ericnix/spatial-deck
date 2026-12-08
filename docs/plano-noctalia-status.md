@@ -759,10 +759,14 @@ para trazer a janela para frente.
 
 ## Pendências registradas (fora do escopo do plano)
 
-1. **`wlr-screencopy-unstable-v1`**: não existe no Smithay 0.7 → `grim`,
-   `wf-recorder` e gravadores genéricos não funcionam contra este compositor.
-   A captura própria cobre screenshot; gravação de tela não foi implementada
-   (o plano pedia só documentar a compatibilidade).
+1. ~~**`wlr-screencopy-unstable-v1`**~~ — **RESOLVIDO**: protocolo
+   implementado à mão (`compositor/protocols/*.xml` + `wayland-scanner` +
+   `compositor/src/screencopy.rs`), anunciando v1 com buffer `wl_shm`
+   `XRGB8888`. Validado com o `grim` instalado: saída inteira com RMSE 0,3%
+   contra o screenshot próprio e região com RMSE **0**; com a janela
+   minimizada responde `failed` em 0,17 s (não trava). `wf-recorder` não está
+   instalado aqui — a gravação de tela continua fora do escopo, mas o caminho
+   shm é o mesmo.
 2. **Gamma real do night light** (`zwlr-gamma-control-v1`): indisponível no
    modo aninhado; hoje é um filtro CSS no shell e as janelas reais ficam de
    fora. Vale retomar quando houver modo direto (TTY/DRM).
