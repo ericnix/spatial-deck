@@ -739,10 +739,23 @@ para trazer a janela para frente.
   7 frontend + 30 shell-services).
 - **`cargo clippy` indisponível** neste ambiente (`no such command: clippy`);
   a compilação está sem erros e com os warnings já tratados nas etapas.
-- **Smoke test final** (08/12/2026): desktop reiniciado limpo,
-  `spatial-deck-shot /tmp/opencode/final.png` → exit 0 e PNG válido; night
-  light com estado persistido coerente; compositor vivo; log com o screenshot
-  gravado.
+- **Smoke test final** (08/12/2026, desktop reiniciado limpo):
+
+  | Verificação | Resultado |
+  | --- | --- |
+  | `cargo test --workspace` | 86 testes, 0 falhas |
+  | `spatial-deck-shot /tmp/opencode/final.png` | exit 0, PNG válido |
+  | Central de controle abre com night light + horário | OK |
+  | Painel de agendamento (checkbox + `de`/`até`) | OK |
+  | Temas do canvas na central | OK |
+  | Galeria de papel de parede abre/fecha | OK |
+  | Menu de sessão abre (suspender/reiniciar/desligar/sair) e fecha | OK |
+  | Night light alterna e persiste (True → False → True) | OK |
+  | Visão geral alterna pelo botão do HUD | OK |
+  | Compositor vivo, log sem erros, screenshot registrado | OK |
+
+  O estado final do `settings.json` foi devoluto ao da entrada da etapa
+  (`night_light: false`, `night_auto: false`, tema `minimalist`).
 
 ## Pendências registradas (fora do escopo do plano)
 
