@@ -333,6 +333,13 @@ pub enum IpcMessage {
 
     /// Galeria em cache, mais recente primeiro (URLs `/wallpaper/<arquivo>`).
     WallpaperGallery { items: Vec<String> },
+
+    /// Pede a captura da saída do compositor (usada por `spatial-deck-shot`).
+    /// `path` vazio = o compositor escolhe em `~/Pictures`.
+    ScreenshotRequest { path: String },
+
+    /// Resultado da captura (publicado para todos os clientes).
+    ScreenshotSaved { path: String, ok: bool },
 }
 
 /// Ações de sessão aceitas pelo menu.
@@ -1155,6 +1162,21 @@ mod tests {
         let json = request.to_json().unwrap();
         assert!(json.contains("\"type\":\"settings_request\""));
         assert_eq!(IpcMessage::from_json(&json).unwrap(), request);
+
+        let shot = IpcMessage::ScreenshotRequest {
+            path: "/tmp/saida.png".into(),
+        };
+        let json = shot.to_json().unwrap();
+        assert!(json.contains("\"type\":\"screenshot_request\""));
+        assert_eq!(IpcMessage::from_json(&json).unwrap(), shot);
+
+        let saved = IpcMessage::ScreenshotSaved {
+            path: "/tmp/saida.png".into(),
+            ok: true,
+        };
+        let json = saved.to_json().unwrap();
+        assert!(json.contains("\"type\":\"screenshot_saved\""));
+        assert_eq!(IpcMessage::from_json(&json).unwrap(), saved);
     }
 
     #[test]

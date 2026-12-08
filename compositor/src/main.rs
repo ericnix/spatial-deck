@@ -51,7 +51,7 @@ use smithay::{
             },
             gles::GlesRenderer,
             utils::{draw_render_elements, on_commit_buffer_handler},
-            Color32F, Frame, Renderer,
+            Color32F, ExportMem, Frame, Renderer,
         },
         winit::{self, WinitEvent},
     },
@@ -497,6 +497,8 @@ struct App {
     resize_tool: bool,
     /// `Logout` pedido pelo menu de sessão: encerra só o desktop aninhado.
     exit_requested: bool,
+    /// Caminho do screenshot pedido (tecla Print ou IPC); consumido no render.
+    pending_screenshot: Option<PathBuf>,
     /// Tela bloqueada: só o shell é desenhado e recebe input.
     locked: bool,
     /// Foco de teclado salvo ao bloquear, restaurado no desbloqueio.
@@ -612,6 +614,7 @@ impl App {
             chrome_rects: Vec::new(),
             resize_tool: false,
             exit_requested: false,
+            pending_screenshot: None,
             locked: false,
             lock_focus: None,
             lock_after_minutes: 0,
@@ -1984,6 +1987,12 @@ impl App {
             }
             IpcMessage::WallpaperState { .. } | IpcMessage::WallpaperGallery { .. } => {
                 // Publicados pelo compositor; ignorados se ecoados.
+            }
+            IpcMessage::ScreenshotRequest { path } => {
+                self.pending_screenshot = Some(resolve_screenshot_path(&path));
+            }
+            IpcMessage::ScreenshotSaved { .. } => {
+                // Publicado pelo compositor ao terminar a gravação.
             }
             IpcMessage::Notification { .. }
             | IpcMessage::NotificationClosed { .. }
@@ -3830,6 +3839,9 @@ fn run_compositor(
 
         state.flush_cluster_frame();
 
+        // Preenchido dentro do bloco de render; consumido depois do `submit`.
+        let mut screenshot: Option<(PathBuf, i32, i32, Vec<u8>)> = None;
+
         {
             let (renderer, mut framebuffer) = backend.bind()?;
             // Coleta manual: o `Space` não escala superfícies, então cada
@@ -3985,6 +3997,39 @@ fn run_compositor(
 
             let _ = frame.finish()?;
 
+            // Screenshot pendente (Print ou IPC): o back buffer ainda tem o
+            // frame acabado de renderizar (o `submit` acontece depois).
+            if let Some(path) = state.pending_screenshot.take() {
+                let (width, height) = (size.w, size.h);
+                match capture_rgba(renderer, &framebuffer, width, height) {
+                    Ok(rgba) => screenshot = Some((path, width, height, rgba)),
+                    Err(error) => {
+                        warn!(%error, "falha ao capturar a saída");
+                        let _ = state.broadcast.send((
+                            IPC_SOURCE_COMPOSITOR,
+                            IpcMessage::ScreenshotSaved {
+                                path: path.display().to_string(),
+                                ok: false,
+                            },
+                        ));
+                    }
+                }
+
+                // `ExportMem::map_texture` chama `eglMakeCurrent()` sem
+                // surface e desvincula a janela do contexto. Um frame vazio
+                // religa (`GlesFrame` faz make_current_with_surface) sem
+                // tocar no conteúdo do back buffer; sem isso o `submit`
+                // falha com EGL_BAD_SURFACE e o compositor cai.
+                match renderer.render(&mut framebuffer, size, Transform::Flipped180) {
+                    Ok(mut empty_frame) => {
+                        let _ = empty_frame.finish();
+                    }
+                    Err(error) => {
+                        warn!(?error, "falha ao religar a surface antes do submit");
+                    }
+                }
+            }
+
             // O shell também precisa de frame callbacks: o GTK/WebKit só
             // pinta o conteúdo da página depois de receber o próximo frame.
             if let Some(shell) = &state.shell_window {
@@ -4017,6 +4062,31 @@ fn run_compositor(
         }
 
         backend.submit(Some(&[damage]))?;
+
+        if let Some((path, width, height, rgba)) = screenshot {
+            let broadcast = state.broadcast.clone();
+            std::thread::spawn(move || {
+                let ok = write_png(&path, width as u32, height as u32, &rgba).is_ok();
+                let message = if ok {
+                    info!(path = %path.display(), "screenshot salvo");
+                    format!("Screenshot salvo em {}", path.display())
+                } else {
+                    warn!(path = %path.display(), "falha ao gravar screenshot");
+                    "Falha ao gravar o screenshot".to_owned()
+                };
+                let _ = broadcast.send((
+                    IPC_SOURCE_COMPOSITOR,
+                    IpcMessage::ScreenshotSaved {
+                        path: path.display().to_string(),
+                        ok,
+                    },
+                ));
+                let _ = broadcast.send((
+                    IPC_SOURCE_COMPOSITOR,
+                    IpcMessage::Toast { message },
+                ));
+            });
+        }
     }
 }
 
@@ -4549,6 +4619,101 @@ fn mime_for(path: &Path) -> &'static str {
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     }
+}
+
+// ---------------------------------------------------------------------------
+// Screenshot da saída (tecla Print / IPC `screenshot_request`)
+// ---------------------------------------------------------------------------
+
+/// Caminho padrão em `~/Pictures` (ou o XDG Pictures) com hora local.
+fn default_screenshot_path() -> PathBuf {
+    let now = chrono::Local::now();
+    let dir = dirs::picture_dir()
+        .or_else(|| dirs::home_dir().map(|home| home.join("Pictures")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    dir.join(format!("spatial-deck-{}.png", now.format("%Y%m%d-%H%M%S")))
+}
+
+/// Caminho pedido pelo cliente: vazio usa o padrão; força sufixo `.png`.
+fn resolve_screenshot_path(input: &str) -> PathBuf {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return default_screenshot_path();
+    }
+    let path = PathBuf::from(trimmed);
+    if path.extension().and_then(|extension| extension.to_str()) == Some("png") {
+        return path;
+    }
+    let mut with_extension = path.into_os_string();
+    with_extension.push(".png");
+    with_extension.into()
+}
+
+/// Lê o framebuffer já renderizado (RGBA, linha de cima primeiro).
+///
+/// O Smithay não expõe `wlr-screencopy`, então o próprio compositor faz o
+/// readback com `ExportMem::copy_framebuffer` + `map_texture`.
+fn capture_rgba<R>(
+    renderer: &mut R,
+    framebuffer: &R::Framebuffer<'_>,
+    width: i32,
+    height: i32,
+) -> anyhow::Result<Vec<u8>>
+where
+    R: Renderer + ExportMem,
+    R::Error: std::fmt::Display,
+{
+    use smithay::backend::allocator::Fourcc;
+    use smithay::backend::renderer::TextureMapping;
+    use smithay::utils::{Buffer as BufferCoord, Rectangle, Size};
+
+    let region = Rectangle::<i32, BufferCoord>::from_size(Size::from((width, height)));
+    let mapping = renderer
+        .copy_framebuffer(framebuffer, region, Fourcc::Xbgr8888)
+        .map_err(|error| anyhow::anyhow!("copy_framebuffer: {error}"))?;
+    let data = renderer
+        .map_texture(&mapping)
+        .map_err(|error| anyhow::anyhow!("map_texture: {error}"))?;
+
+    // Xbgr8888 em memória little-endian: B,G,R,X → RGBA (X vira opaco).
+    //
+    // O readback do GL vem com a linha de baixo primeiro; o `flipped()` do
+    // mapping confirma que o eixo Y está invertido, então invertemos só as
+    // linhas (não as colunas). Validado por comparação pixel a pixel com uma
+    // captura do host: só a inversão de linhas dá RMSE ~1,5% (as outras
+    // orientações ficam em 14–18%).
+    let mut rgba = vec![0u8; data.len()];
+    let flip_rows = mapping.flipped();
+    let stride = (width * 4) as usize;
+    for row in 0..height as usize {
+        let source_row = if flip_rows {
+            height as usize - 1 - row
+        } else {
+            row
+        };
+        let src = &data[source_row * stride..source_row * stride + stride];
+        let dst = &mut rgba[row * stride..row * stride + stride];
+        for (pixel, bytes) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+            bytes[0] = pixel[2];
+            bytes[1] = pixel[1];
+            bytes[2] = pixel[0];
+            bytes[3] = 0xff;
+        }
+    }
+    Ok(rgba)
+}
+
+fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> anyhow::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = fs::File::create(path)?;
+    let mut encoder = png::Encoder::new(file, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(rgba)?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

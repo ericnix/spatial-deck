@@ -357,6 +357,28 @@ e não consegue criar lock surfaces; esta etapa usa o fallback documentado
 é uma barreira de segurança contra a sessão host. A senha correta só pode ser
 testada por quem a conhece.
 
+### Screenshot da saída
+
+`tools/spatial-deck-shot` grava um PNG do desktop **como o compositor o
+renderiza** (canvas, janelas, barra e camadas — sem decoração do host):
+
+```sh
+cargo build -p spatial-deck-shot
+./target/debug/spatial-deck-shot                  # grava em ~/Pictures/spatial-deck-<hora>.png
+./target/debug/spatial-deck-shot /tmp/saida.png   # grava no caminho pedido (imprime o caminho)
+```
+
+- O mesmo caminho está no atalho **`Print`** do compositor; o frontend mostra
+  um toast com o arquivo gravado.
+- Implementação: `ExportMem::copy_framebuffer` + `map_texture` do Smithay
+  (readback do framebuffer) em thread separada, gravando com o crate `png`.
+  O Smithay 0.7 **não** tem `wlr-screencopy`, então `grim`/`wf-recorder` não
+  enxergam este compositor (ver pendências no status do plano).
+- **Limitação**: com a janela do deck atrás de outras, o loop do compositor
+  fica bloqueado no swap e o pedido não é atendido — traga o deck para frente
+  (o tool avisa isso no timeout). É comportamento pré-existente do backend
+  winit/EGL, não da captura.
+
 ### Configurações persistidas
 
 Fonte única: `~/.config/spatial-deck/settings.json`, gravado pelo

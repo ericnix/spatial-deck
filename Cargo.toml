@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["common", "compositor", "frontend", "shell-services"]
+members = ["common", "compositor", "frontend", "shell-services", "tools/spatial-deck-shot"]
 
 [workspace.package]
 version = "0.1.0"

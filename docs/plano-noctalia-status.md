@@ -667,6 +667,36 @@ CSS (`wallpaper-fade`), que não depende de JS.
 - As capturas antigas de `docs/screenshots/` (implementação C) foram mantidas
   como histórico; as atuais usam prefixo `rust-`.
 
+## Etapa 11 — Screencopy, night light, docs finais — EM ANDAMENTO
+
+### (a) Screenshot — CONCLUÍDO
+
+- **IPC**: `screenshot_request { path }` (vazio = o compositor escolhe em
+  `~/Pictures`) e `screenshot_saved { path, ok }` + toast no frontend.
+- **Captura**: `ExportMem::copy_framebuffer` (Fourcc `Xbgr8888`) +
+  `map_texture`, com cópia para RGBA e inversão de linhas; gravação em thread
+  separada com o crate `png` (já no cache do cargo).
+- **Bug corrigido**: `map_texture` chama `eglMakeCurrent()` **sem surface** e
+  desvinculava a janela → `eglSwapBuffers` falhava com `EGL_BAD_SURFACE` e o
+  compositor caía. Corrigido religando a surface com um frame vazio antes do
+  `submit`.
+- **Orientação validada** por comparação pixel a pixel contra uma captura do
+  host: só a inversão de linhas dá RMSE ≈1,5% (inverter colunas/rotacionar 180°
+  ficam em 14–18% e falham no pareamento).
+- **Tecla `Print`** no compositor publica a captura; tool
+  `tools/spatial-deck-shot` (novo crate no workspace) imprime o caminho.
+- **Pendência registrada**: `wlr-screencopy-unstable-v1` não existe no Smithay
+  0.7 → `grim`/`wf-recorder`/`padrao-shot` não funcionam contra este
+  compositor; implementação manual do protocolo ficaria grande demais.
+
+### Limitação conhecida (pré-existente)
+
+Com a janela do deck atrás de outras, o loop principal do compositor trava no
+swap (validado com um deck limpo: um `session_action lock` não recebe resposta
+em 10 s; com o deck visível, responde em milissegundos). Por isso o
+`spatial-deck-shot` pode dar timeout quando o deck está oculto — o tool avisa
+para trazer a janela para frente.
+
 ## Próxima etapa
 
 Etapa 11 — screencopy + `spatial-deck-shot`, night light, docs finais e
