@@ -499,6 +499,9 @@ struct App {
     exit_requested: bool,
     /// Caminho do screenshot pedido (tecla Print ou IPC); consumido no render.
     pending_screenshot: Option<PathBuf>,
+    /// Último `submit` concluído. Se está velho, o host parou de nos mandar
+    /// frame callbacks (janela oculta) e não há quadro novo para capturar.
+    presented_at: Option<Instant>,
     /// Tela bloqueada: só o shell é desenhado e recebe input.
     locked: bool,
     /// Foco de teclado salvo ao bloquear, restaurado no desbloqueio.
@@ -615,6 +618,7 @@ impl App {
             resize_tool: false,
             exit_requested: false,
             pending_screenshot: None,
+            presented_at: None,
             locked: false,
             lock_focus: None,
             lock_after_minutes: 0,
@@ -1989,7 +1993,32 @@ impl App {
                 // Publicados pelo compositor; ignorados se ecoados.
             }
             IpcMessage::ScreenshotRequest { path } => {
-                self.pending_screenshot = Some(resolve_screenshot_path(&path));
+                let path = resolve_screenshot_path(&path);
+                // Sem frame callback recente o host não está compondo a
+                // janela: renderizar agora bloquearia o `eglSwapBuffers`
+                // esperando um buffer livre. Avise em vez de travar.
+                let oculta = self
+                    .presented_at
+                    .is_some_and(|at| at.elapsed() > Duration::from_millis(400));
+                if oculta {
+                    let message = "Janela do deck oculta: traga o Spatial Deck para frente para capturar.";
+                    warn!("{message}");
+                    let _ = self.broadcast.send((
+                        IPC_SOURCE_COMPOSITOR,
+                        IpcMessage::ScreenshotSaved {
+                            path: path.display().to_string(),
+                            ok: false,
+                        },
+                    ));
+                    let _ = self.broadcast.send((
+                        IPC_SOURCE_COMPOSITOR,
+                        IpcMessage::Toast {
+                            message: message.to_owned(),
+                        },
+                    ));
+                } else {
+                    self.pending_screenshot = Some(path);
+                }
             }
             IpcMessage::ScreenshotSaved { .. } => {
                 // Publicado pelo compositor ao terminar a gravação.
@@ -3365,9 +3394,14 @@ fn run_compositor(
     let mut pointer_location =
         Point::<f64, smithay::utils::Logical>::from((0.0, 0.0));
 
+    // Momento do último `submit`: se fica velho é porque o host parou de
+    // mandar frame callbacks (janela oculta/minimizada).
+    let mut presented_at: Option<Instant> = None;
+
     loop {
         let keyboard = state.keyboard.clone();
         let pointer = state.pointer.clone();
+        let mut redraw = false;
         let status = winit.dispatch_new_events(|event| {
             if matches!(&event, WinitEvent::Input(_)) {
                 state.last_activity = Instant::now();
@@ -3786,6 +3820,7 @@ fn run_compositor(
                 pointer.axis(&mut state, frame);
                 pointer.frame(&mut state);
             }
+            WinitEvent::Redraw => redraw = true,
             _ => {}
             }
         });
@@ -3819,6 +3854,39 @@ fn run_compositor(
         display.dispatch_clients(&mut state)?;
         display.flush_clients()?;
 
+        state.flush_cluster_frame();
+
+        // Sem quadro novo não há nada a desenhar. O `WinitEvent::Redraw`
+        // só chega quando o host responde ao frame callback pedido no
+        // `submit` (`pre_present_notify`) — e, com a janela oculta, o host
+        // para de mandar callbacks. Renderizar de qualquer jeito bloquearia
+        // o `eglSwapBuffers` esperando um buffer livre para sempre, travando
+        // junto o IPC, o idle e os clientes Wayland.
+        if !redraw {
+            // Dorme até chegar mensagem IPC (acorda na hora) ou até o
+            // timeout, que é a folga máxima para o frame callback chegar.
+            let timeout = match presented_at {
+                // 8 ms cobre a folga até o próximo vblank do host (16,6 ms)
+                // sem disparar tantas voltas do loop: cada acordar custa
+                // ~0,16 ms de CPU (flush + poll dos sockets).
+                Some(at) if at.elapsed() < Duration::from_millis(400) => {
+                    Duration::from_millis(8)
+                }
+                _ => Duration::from_millis(50),
+            };
+            match state.ipc.recv_timeout(timeout) {
+                Ok(message) => {
+                    state.handle_ipc(message);
+                    while let Ok(message) = state.ipc.try_recv() {
+                        state.handle_ipc(message);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {}
+            }
+            continue;
+        }
+
         let size = backend.window_size();
         state.resize_output(size);
         let damage = Rectangle::from_size(size);
@@ -3844,8 +3912,6 @@ fn run_compositor(
             } else {
                 Vec::new()
             };
-
-        state.flush_cluster_frame();
 
         // Preenchido dentro do bloco de render; consumido depois do `submit`.
         let mut screenshot: Option<(PathBuf, i32, i32, Vec<u8>)> = None;
@@ -4070,6 +4136,11 @@ fn run_compositor(
         }
 
         backend.submit(Some(&[damage]))?;
+        // Marca o present e pede o próximo quadro: sem o pedido, o winit não
+        // emite mais `Redraw` (o callback já está registrado pelo `submit`).
+        presented_at = Some(Instant::now());
+        state.presented_at = presented_at;
+        backend.window().request_redraw();
 
         if let Some((path, width, height, rgba)) = screenshot {
             let broadcast = state.broadcast.clone();

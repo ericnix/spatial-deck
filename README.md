@@ -376,10 +376,10 @@ cargo build -p spatial-deck-shot
   (readback do framebuffer) em thread separada, gravando com o crate `png`.
   O Smithay 0.7 **não** tem `wlr-screencopy`, então `grim`/`wf-recorder` não
   enxergam este compositor (ver pendências no status do plano).
-- **Limitação**: com a janela do deck atrás de outras, o loop do compositor
-  fica bloqueado no swap e o pedido não é atendido — traga o deck para frente
-  (o tool avisa isso no timeout). É comportamento pré-existente do backend
-  winit/EGL, não da captura.
+- **Com a janela do deck oculta/minimizada** o pedido é respondido na hora
+  com `screenshot_saved { ok: false }` e um toast pedindo para trazer o deck
+  para frente: sem frame callback do host não há quadro novo, e renderizar
+  assim bloquearia o `eglSwapBuffers` esperando um buffer livre.
 
 ### Configurações persistidas
 
@@ -762,11 +762,15 @@ ao voltar abaixo do limiar, envia `state: false`. O compositor responde com
   protocolo à mão ficaria grande demais: pendência registrada no status do
   plano.
 - **Limitações do modo aninhado**: night light é um filtro CSS no shell (sem
-  `zwlr-gamma-control`, então janelas reais ficam de fora); com a janela do
-  deck atrás de outras o loop principal trava no swap e o desktop inteiro
-  para de responder (o `spatial-deck-shot` avisa isso no timeout); sem
-  injeção de teclas o campo de horário do agendamento não pode ser digitado
-  via AT-SPI (a janela é persistida e reavaliada normalmente).
+  `zwlr-gamma-control`, então janelas reais ficam de fora); sem injeção de
+  teclas o campo de horário do agendamento não pode ser digitado via AT-SPI
+  (a janela é persistida e reavaliada normalmente).
+- **Loop principal guiado pelo host**: o compositor só renderiza quando o winit
+  emite `RedrawRequested`, que depende do frame callback pedido no `submit`.
+  Com a janela oculta o host para de mandar callbacks, o render some e o loop
+  segue vivo atendendo IPC, idle e clientes Wayland (CPU cai para ~0,5%).
+  Antes o `eglSwapBuffers` bloqueava esperando buffer e o desktop inteiro
+  parava de responder.
 - `SPATIAL_DECK_WEB_ROOT` pode apontar para outro diretório estático.
 - `cargo test --workspace` (86 testes): `common` cobre o round-trip das
   mensagens IPC e os nomes serializados dos temas; `compositor` cobre a

@@ -766,9 +766,13 @@ para trazer a janela para frente.
 2. **Gamma real do night light** (`zwlr-gamma-control-v1`): indisponível no
    modo aninhado; hoje é um filtro CSS no shell e as janelas reais ficam de
    fora. Vale retomar quando houver modo direto (TTY/DRM).
-3. **Loop principal trava com a janela do deck oculta** (pré-existente,
-   validado sem captura): qualquer pedido IPC fica sem resposta até a janela
-   voltar para frente.
+3. ~~**Loop principal trava com a janela do deck oculta**~~ — **RESOLVIDO**:
+   o render passou a ser guiado pelo `RedrawRequested` do winit (que só chega
+   com o frame callback pedido no `submit`). Com a janela oculta o loop não
+   renderiza, não chama `eglSwapBuffers` e continua atendendo IPC.
+   Medido com A/B: antes `overview_state` não chegava em 5 s; agora responde
+   em 0,00 s, com CPU 3,4% visível / 0,5% minimizado (antes 3,8% / 0,0%).
+   Captura com a janela oculta responde na hora com `ok: false` + toast.
 4. **Sem injeção de teclas** no ambiente de validação: a tecla `Print` não
    pôde ser testada por tecla (o caminho IPC, idêntico, está validado) e os
    campos de horário do agendamento não puderam ser digitados via AT-SPI.
