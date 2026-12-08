@@ -50,6 +50,7 @@ gtk-layer-shell) continua no repositório como referência.
 | `frontend/` | Frontend **wasm-bindgen + web-sys**: canvas HTML5, pan/zoom, temas, glow da janela ativa, barra modular (relógio/calendário, regiões), IPC WebSocket, camada SVG de desenho/imagens e deck trapezoidal de ferramentas/aplicativos; CSS e grid de papel milimetrado em `minimalist_theme.rs` (claro) e `minimalist_dark_theme.rs` (negro). |
 | `shell-rust/` | Cliente C **GTK3 + WebKitGTK** (`spatial-deck-shell`) que hospeda a página dentro do compositor. É uma janela sem decoração; o compositor a reconhece pelo `app_id` `spatial-deck-shell`, fixa em `(0,0)` no tamanho da saída, desenha abaixo das janelas dos apps e a exclui do pan/zoom e do posicionamento do canvas. |
 | `shell-services/` | Serviços D-Bus do shell (`spatial-deck-services`): notificações, histórico/DND, regiões do canvas, bandeja SNI e player MPRIS. Conversa com o compositor pelo socket Unix e persiste configs em `~/.config/spatial-deck/`. |
+| `tools/spatial-deck-shot/` | Cliente CLI do IPC (`spatial-deck-shot [saida.png]`): manda `screenshot_request`, espera `screenshot_saved` e imprime o caminho gravado. |
 
 ### Build
 
@@ -291,7 +292,8 @@ ficar acima das janelas.
 | Wi-Fi | liga/desliga `WirelessEnabled` (NetworkManager); mostra SSID e sinal |
 | Bluetooth | liga/desliga `Adapter1.Powered` (BlueZ); desabilitado sem adaptador |
 | Não perturbe | mesmo DND da barra (persistido em `notifications.json`) |
-| Night light | placeholder persistido; gamma real fica para a etapa 11 |
+| Night light | liga/desliga o filtro quente do shell (persistido em `night_light`) |
+| Horário do night light | abre o painel de agendamento: checkbox + janela `de`/`até` (`night_auto`, `night_on`, `night_off`) |
 | Tema do canvas | os cinco temas, com a precedência da URL documentada |
 | Energia | alterna `PowerProfiles` (power-profiles-daemon/tuned-ppd) |
 | Sessão | abre o menu de sessão (suspender, reiniciar, desligar, sair do desktop) |
@@ -382,8 +384,8 @@ cargo build -p spatial-deck-shot
 ### Configurações persistidas
 
 Fonte única: `~/.config/spatial-deck/settings.json`, gravado pelo
-`shell-services` (chaves `theme`, `bar`, `night_light` e
-`lock_after_minutes`). O frontend mantém o
+`shell-services` (chaves `theme`, `bar`, `night_light`, `night_auto`,
+`night_on`, `night_off` e `lock_after_minutes`, mais `wallpaper`). O frontend mantém o
 `localStorage` como cache/fallback, pede `settings_request` ao conectar e
 envia `set_setting` a cada mudança. `?theme=` continua tendo precedência sobre
 o arquivo (e o tema escolhido na UI é regravado como preferência). O
@@ -639,6 +641,32 @@ demonstração do shell: o compositor avisa `overview_state` com `windows: 0` e 
 frontend os reposiciona na mesma área útil. Assim o botão **Visão geral** nunca
 fica inerte numa área de trabalho vazia.
 
+### Atalhos do teclado
+
+Todos são capturados pelo compositor quando a janela do deck tem foco (no
+modo aninhado o WM hospedeiro pode roubar alguns, por isso existem variantes
+com `Ctrl`).
+
+| Ação | Atalho |
+| --- | --- |
+| Screenshot da saída | `Print` |
+| Menu de sessão | `Ctrl+Alt+S` |
+| Visão geral (alterna) | `Ctrl+Alt+O` ou `Ctrl+Shift+O` |
+| Sair da visão geral | `Esc` |
+| Zoom + / − | `+` / `−` (ou `Ctrl+=` / `Ctrl+-`) |
+| Zoom 100% | `Ctrl+0` |
+| Ajustar todas as janelas | `Ctrl+Shift+F` |
+| Próxima / anterior janela | `Alt+Tab`, `Ctrl+Alt+Tab`, `Ctrl+Shift+Tab` |
+| Fechar janela focada | `Alt+F4`, `Ctrl+Alt+W`, `Ctrl+Shift+Q` |
+| Fechar janela sob o ponteiro | `Alt+Q` ou `Super+Q` |
+| Restaurar maximizada | `Super+M`, `Ctrl+Alt+M`, `Ctrl+Shift+M` |
+| Tela cheia | `Super+F`, `Ctrl+Alt+F` |
+| Volume (subir/desligar/mudo) | teclas multimídia `XF86Audio*` |
+| Brilho (subir/descer) | teclas multimídia `XF86MonBrightness*` |
+
+As teclas multimídia e o `Alt+Tab` canônico costumam ser capturados pelo WM
+hospedeiro antes de chegar ao deck.
+
 ### Contrato IPC
 
 O socket Unix e o WebSocket compartilham um barramento: mensagens de um
@@ -670,7 +698,10 @@ O JSON é internamente marcado por `type` (snake_case):
 {"type":"bluetooth_state","available":false,"enabled":false,"name":""}
 {"type":"power_profile_state","available":true,"active":"power-saver","profiles":["power-saver","balanced","performance"]}
 {"type":"osd","kind":"volume","percent":65,"muted":false}
-{"type":"settings_state","theme":"nord","bar":{"hour24":true,"modules":[]},"night_light":false}
+{"type":"settings_state","theme":"nord","bar":{"hour24":true,"modules":[]},"night_light":false,"night_auto":false,"night_on":"19:00","night_off":"07:00","lock_after_minutes":0,"wallpaper":null}
+{"type":"set_setting","key":"night-on","value":"21:30"}
+{"type":"screenshot_request","path":"/tmp/saida.png"}
+{"type":"screenshot_saved","path":"/tmp/saida.png","ok":true}
 {"type":"session_action","action":"logout"}
 {"type":"toggle_session_menu"}
 {"type":"lock_state","locked":true}
@@ -700,6 +731,14 @@ O JSON é internamente marcado por `type` (snake_case):
   visível.
 - `ToggleOverview` alterna a visão geral. O compositor responde com
   `OverviewState` para o HUD marcar o botão como pressionado.
+- `ScreenshotRequest` dispara a captura do framebuffer (tecla `Print` faz
+  o mesmo); `path` vazio escolhe `~/Pictures/spatial-deck-<hora>.png`. O
+  compositor grava o PNG e publica `ScreenshotSaved { path, ok }`, que o
+  frontend transforma em toast. Fluxo completo em
+  [Screenshot da saída](#screenshot-da-saída).
+- `SetSetting` com `night-auto`, `night-on` e `night-off` configura o
+  agendamento do night light (`HH:MM` validado no serviço); o frontend
+  reavalia a janela a cada 60 s.
 
 ### AutoMaximize
 
@@ -714,13 +753,27 @@ ao voltar abaixo do limiar, envia `state: false`. O compositor responde com
 - O backend é aninhado: não precisa de TTY, root nem DRM.
 - O compositor mantém `wl_seat`, teclado e ponteiro básicos e já implementa
   `wlr-layer-shell`, `ext-foreign-toplevel-list` e `xdg-activation`. Ainda não
-  há `wlr-screencopy`/`text-input`: clientes que dependem deles avisam no
-  stderr.
+  há `text-input`: clientes que dependem dele avisam no stderr.
+- **Screencopy**: o Smithay 0.7 **não** implementa
+  `wlr-screencopy-unstable-v1`, então `grim`, `wf-recorder` e afins não
+  enxergam este compositor. A captura é feita pelo próprio compositor
+  (`ExportMem::copy_framebuffer` + `map_texture`) e exposta pela tecla `Print`
+  e pelo IPC — ver [Screenshot da saída](#screenshot-da-saída). Implementar o
+  protocolo à mão ficaria grande demais: pendência registrada no status do
+  plano.
+- **Limitações do modo aninhado**: night light é um filtro CSS no shell (sem
+  `zwlr-gamma-control`, então janelas reais ficam de fora); com a janela do
+  deck atrás de outras o loop principal trava no swap e o desktop inteiro
+  para de responder (o `spatial-deck-shot` avisa isso no timeout); sem
+  injeção de teclas o campo de horário do agendamento não pode ser digitado
+  via AT-SPI (a janela é persistida e reavaliada normalmente).
 - `SPATIAL_DECK_WEB_ROOT` pode apontar para outro diretório estático.
-- `cargo test -p common` cobre o round-trip das mensagens IPC e os nomes
-  serializados dos temas; `cargo test -p compositor` cobre a geometria das
-  bordas e das regiões/visão geral; `cargo test -p shell-services` cobre o
-  store de notificações/regiões e o servidor D-Bus.
+- `cargo test --workspace` (86 testes): `common` cobre o round-trip das
+  mensagens IPC e os nomes serializados dos temas; `compositor` cobre a
+  geometria das bordas e das regiões/visão geral; `shell-services` cobre o
+  store de notificações/regiões, o servidor D-Bus e as chaves de settings;
+  `frontend` (no host) cobre a calculadora do launcher e a janela horária do
+  night light (`frontend/src/night.rs`).
 
 ## Peças (implementação C original)
 

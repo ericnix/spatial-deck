@@ -667,7 +667,7 @@ CSS (`wallpaper-fade`), que não depende de JS.
 - As capturas antigas de `docs/screenshots/` (implementação C) foram mantidas
   como histórico; as atuais usam prefixo `rust-`.
 
-## Etapa 11 — Screencopy, night light, docs finais — EM ANDAMENTO
+## Etapa 11 — Screencopy, night light, docs finais — CONCLUÍDA
 
 ### (a) Screenshot — CONCLUÍDO
 
@@ -723,7 +723,41 @@ em 10 s; com o deck visível, responde em milissegundos). Por isso o
 `spatial-deck-shot` pode dar timeout quando o deck está oculto — o tool avisa
 para trazer a janela para frente.
 
-## Próxima etapa
+### (c) Docs + revisão — CONCLUÍDO
 
-Etapa 11 — screencopy + `spatial-deck-shot`, night light, docs finais e
-revisão (única etapa restante do plano).
+- **README**: nova seção "Screenshot da saída" (tool, tecla `Print`,
+  limitação do deck oculto), tabela "Atalhos do teclado" com as 14
+  combinações reais do compositor (incluindo as variantes `Ctrl` para o WM
+  hospedeiro), exemplos IPC novos (`set_setting` de agendamento,
+  `screenshot_request`/`screenshot_saved` e o `settings_state` completo),
+  chaves de settings, linha do `tools/spatial-deck-shot` na tabela do
+  workspace, teste do `frontend` na contagem e um bloco "Limitações do modo
+  aninhado" em Observações.
+- **Tecla `Print` implementada** (faltava: só o caminho IPC existia) — pede a
+  captura pelo mesmo `pending_screenshot` do IPC.
+- **`cargo test --workspace`**: 86 testes verdes (26 common + 23 compositor +
+  7 frontend + 30 shell-services).
+- **`cargo clippy` indisponível** neste ambiente (`no such command: clippy`);
+  a compilação está sem erros e com os warnings já tratados nas etapas.
+- **Smoke test final** (08/12/2026): desktop reiniciado limpo,
+  `spatial-deck-shot /tmp/opencode/final.png` → exit 0 e PNG válido; night
+  light com estado persistido coerente; compositor vivo; log com o screenshot
+  gravado.
+
+## Pendências registradas (fora do escopo do plano)
+
+1. **`wlr-screencopy-unstable-v1`**: não existe no Smithay 0.7 → `grim`,
+   `wf-recorder` e gravadores genéricos não funcionam contra este compositor.
+   A captura própria cobre screenshot; gravação de tela não foi implementada
+   (o plano pedia só documentar a compatibilidade).
+2. **Gamma real do night light** (`zwlr-gamma-control-v1`): indisponível no
+   modo aninhado; hoje é um filtro CSS no shell e as janelas reais ficam de
+   fora. Vale retomar quando houver modo direto (TTY/DRM).
+3. **Loop principal trava com a janela do deck oculta** (pré-existente,
+   validado sem captura): qualquer pedido IPC fica sem resposta até a janela
+   voltar para frente.
+4. **Sem injeção de teclas** no ambiente de validação: a tecla `Print` não
+   pôde ser testada por tecla (o caminho IPC, idêntico, está validado) e os
+   campos de horário do agendamento não puderam ser digitados via AT-SPI.
+5. **`cargo clippy`** não está instalado aqui; rodar em outra máquina antes
+   de qualquer release.

@@ -3429,6 +3429,14 @@ fn run_compositor(
                         let ctrl_alt = modifiers.ctrl && modifiers.alt;
                         let ctrl_shift = modifiers.ctrl && modifiers.shift;
 
+                        // Screenshot da saída: `Print` pede a captura (o
+                        // caminho vazio cai em ~/Pictures) e o resultado
+                        // chega como toast + `screenshot_saved`.
+                        if sym == Keysym::Print {
+                            state.pending_screenshot = Some(resolve_screenshot_path(""));
+                            return FilterResult::Intercept(());
+                        }
+
                         // Teclas multimídia: volume e brilho globais do deck.
                         // No modo aninhado elas só chegam quando a janela do
                         // deck tem foco (o WM hospedeiro pode capturá-las).
