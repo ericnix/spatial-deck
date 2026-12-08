@@ -1842,6 +1842,13 @@ impl App {
         self.shell_window = Some(managed);
         // O shell não é uma janela interna fechável.
         self.focused_window = None;
+        // Ele é a superfície principal do desktop: recebe o foco de teclado
+        // assim que é adotado, sem depender de um clique prévio no canvas
+        // (digitação no launcher, no campo de horário do agendamento, ...).
+        if let Some(surface) = self.shell_surface() {
+            let keyboard = self.keyboard.clone();
+            keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
+        }
         self.apply_layout();
     }
 
@@ -2362,6 +2369,10 @@ impl App {
             let next = self.focus_order.last().copied();
             if let Some(next) = next {
                 self.focus_window(next);
+            } else if let Some(surface) = self.shell_surface() {
+                // Sem janelas, o foco de teclado volta para o shell.
+                let keyboard = self.keyboard.clone();
+                keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
             }
         }
         self.publish(IpcMessage::WindowClosed { window_id: managed.id });
@@ -3221,6 +3232,10 @@ impl XdgShellHandler for App {
                 self.focused_window = None;
                 if let Some(next) = self.focus_order.last().copied() {
                     self.focus_window(next);
+                } else if let Some(surface) = self.shell_surface() {
+                    // Sem janelas, o foco de teclado volta para o shell.
+                    let keyboard = self.keyboard.clone();
+                    keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
                 }
             }
             info!(id = managed.id, "janela destruída");
@@ -3481,7 +3496,11 @@ fn run_compositor(
                         // Screenshot da saída: `Print` pede a captura (o
                         // caminho vazio cai em ~/Pictures) e o resultado
                         // chega como toast + `screenshot_saved`.
-                        if sym == Keysym::Print {
+                        //
+                        // O WM hospedeiro costuma capturar a `Print` antes
+                        // (o KWin abre o Spectacle), então existe a variante
+                        // `Ctrl+Alt+P`, que o host não usa.
+                        if sym == Keysym::Print || (ctrl_alt && sym == Keysym::p) {
                             state.pending_screenshot = Some(resolve_screenshot_path(""));
                             return FilterResult::Intercept(());
                         }

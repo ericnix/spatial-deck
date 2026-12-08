@@ -5131,14 +5131,22 @@ fn render_control_center(document: &Document) {
             input.set_checked(night_auto);
         }
     }
-    if let Some(element) = document.get_element_by_id("cc-night-on") {
-        if let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() {
-            input.set_value(&night_on);
+    // Os horários só são regravados quando ninguém está editando: o render
+    // da central roda a cada atualização de estado (rede, bateria, ...) e
+    // regravar no meio da digitação apagaria o que o usuário acabou de teclar.
+    for (id, value) in [("cc-night-on", &night_on), ("cc-night-off", &night_off)] {
+        let editing = document.get_element_by_id(id).is_some_and(|target| {
+            document
+                .active_element()
+                .is_some_and(|active| active == target)
+        });
+        if editing {
+            continue;
         }
-    }
-    if let Some(element) = document.get_element_by_id("cc-night-off") {
-        if let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() {
-            input.set_value(&night_off);
+        if let Some(element) = document.get_element_by_id(id) {
+            if let Ok(input) = element.dyn_into::<web_sys::HtmlInputElement>() {
+                input.set_value(value);
+            }
         }
     }
 
@@ -5386,25 +5394,33 @@ fn setup_night_schedule(window: &Window, document: &Document) -> Result<(), JsVa
     auto.add_event_listener_with_callback("change", on_auto.as_ref().unchecked_ref())?;
     std::mem::forget(on_auto);
 
+    // `input` persiste a cada tecla (o `change` só dispara no blur, e um
+    // render da central no meio do caminho pode regravar o campo antes);
+    // valores incompletos são rejeitados na validação `HH:MM` do serviço.
     for (input, key) in [(on.clone(), "night-on"), (off.clone(), "night-off")] {
-        let document_for_input = document.clone();
-        let listener = input.clone();
-        let callback = Closure::<dyn FnMut()>::new(move || {
-            let value = listener.value();
-            STATE.with(|state| {
-                let mut state = state.borrow_mut();
-                if key == "night-on" {
-                    state.night_on = value.clone();
-                } else {
-                    state.night_off = value.clone();
+        for event in ["input", "change"] {
+            let document_for_input = document.clone();
+            let listener = input.clone();
+            let callback = Closure::<dyn FnMut()>::new(move || {
+                let value = listener.value();
+                if value.is_empty() {
+                    return;
                 }
+                STATE.with(|state| {
+                    let mut state = state.borrow_mut();
+                    if key == "night-on" {
+                        state.night_on = value.clone();
+                    } else {
+                        state.night_off = value.clone();
+                    }
+                });
+                persist_setting(key, serde_json::Value::String(value));
+                evaluate_night_schedule(&document_for_input);
+                render_control_center(&document_for_input);
             });
-            persist_setting(key, serde_json::Value::String(value));
-            evaluate_night_schedule(&document_for_input);
-            render_control_center(&document_for_input);
-        });
-        input.add_event_listener_with_callback("change", callback.as_ref().unchecked_ref())?;
-        std::mem::forget(callback);
+            input.add_event_listener_with_callback(event, callback.as_ref().unchecked_ref())?;
+            std::mem::forget(callback);
+        }
     }
 
     // Relógio do agendamento: reavalia a cada minuto.
