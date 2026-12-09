@@ -292,7 +292,7 @@ ficar acima das janelas.
 | Wi-Fi | liga/desliga `WirelessEnabled` (NetworkManager); mostra SSID e sinal |
 | Bluetooth | liga/desliga `Adapter1.Powered` (BlueZ); desabilitado sem adaptador |
 | Não perturbe | mesmo DND da barra (persistido em `notifications.json`) |
-| Night light | liga/desliga o filtro quente do shell (persistido em `night_light`) |
+| Night light | liga/desliga a rampa de gamma no frame composto (persistido em `night_light`) |
 | Horário do night light | abre o painel de agendamento: checkbox + janela `de`/`até` (`night_auto`, `night_on`, `night_off`); os campos recebem digitação real (o shell tem foco de teclado desde que é adotado) |
 | Tema do canvas | os cinco temas, com a precedência da URL documentada |
 | Energia | alterna `PowerProfiles` (power-profiles-daemon/tuned-ppd) |
@@ -374,6 +374,38 @@ cargo build -p spatial-deck-shot
   um toast com o arquivo gravado.
 - Implementação: `ExportMem::copy_framebuffer` + `map_texture` do Smithay
   (readback do framebuffer) em thread separada, gravando com o crate `png`.
+
+### Night light com gamma real (`wlr-gamma-control`)
+
+No modo aninhado não há CRTC/KMS onde encaixar uma LUT de hardware, então o
+protocolo `wlr-gamma-control-unstable-v1` também é nosso
+(`compositor/protocols/*.xml` + `compositor/src/gamma.rs`) e a rampa é
+aplicada como pós-processo no framebuffer já composto
+(`compositor/src/gamma_gl.rs`):
+
+- **Uma rampa de `256` entradas por canal** (`gamma_size`), recebida por
+  `set_gamma` num fd, ou **gerada pelo próprio night light do deck** (mesma
+  rampa, ~4500K) quando a chave `night_light` é ligada pela central ou pelo
+  agendamento;
+- **Acompanha o redimensionamento**: o passe recebe o tamanho atual do back
+  buffer a cada frame (a cópia realoca a textura e o viewport muda junto) —
+  com o tamanho congelado na criação, o efeito saía só numa parte da tela
+  depois de um resize;
+- **Aplicação na GPU**: o back buffer vai para uma textura (`glCopyTexImage2D`)
+  e um quad de tela cheia o reescreve passando cada canal pela LUT — sem
+  readback. Uma versão que lia o framebuffer na CPU custava **78% de CPU**;
+  a versão atual gasta **~1%** a mais do que sem gamma;
+- **Vale para tudo que está na tela**, janelas reais (foot, GTK, XWayland)
+  inclusive — era a limitação do filtro CSS antigo, que só tingia o shell;
+- Um cliente externo (gammastep, wl-gammarelay, …) pode assumir o controle:
+  o protocolo garante **um controlador por saída** e o segundo recebe `failed`;
+- Capturas (`spatial-deck-shot`, `grim`) aplicam a mesma rampa na CPU, então o
+  PNG mostra o que está na tela.
+
+```sh
+# o night light também passa a valer para o grim:
+WAYLAND_DISPLAY=spatial-deck grim foto.png   # sai quente quando ligado
+```
 
 ### Captura por cliente (`wlr-screencopy`)
 
@@ -782,10 +814,9 @@ ao voltar abaixo do limiar, envia `state: false`. O compositor responde com
   protocolo foi implementado à mão (ver acima) — `grim` funciona contra o
   compositor. `wf-recorder` não está instalado aqui e a gravação de tela não
   foi implementada.
-- **Limitações do modo aninhado**: night light é um filtro CSS no shell (sem
-  `zwlr-gamma-control`, então janelas reais ficam de fora); sem injeção de
-  teclas o campo de horário do agendamento não pode ser digitado via AT-SPI
-  (a janela é persistida e reavaliada normalmente).
+- **Limitações do modo aninhado**: o gamma é aplicado por pós-processo (não
+  há LUT de hardware no modo janela); a gravação de tela continua fora do
+  escopo.
 - **Loop principal guiado pelo host**: o compositor só renderiza quando o winit
   emite `RedrawRequested`, que depende do frame callback pedido no `submit`.
   Com a janela oculta o host para de mandar callbacks, o render some e o loop
@@ -796,12 +827,16 @@ ao voltar abaixo do limiar, envia `state: false`. O compositor responde com
   de volta quando a última janela interna fecha (antes só um clique no canvas
   devolvia o foco, e a digitação no launcher/campos ficava muda).
 - `SPATIAL_DECK_WEB_ROOT` pode apontar para outro diretório estático.
-- `cargo test --workspace` (86 testes): `common` cobre o round-trip das
+- `cargo clippy --workspace --all-targets` roda limpo (rustup instalado no
+  espaço do usuário; o toolchain do sistema Fedora não traz clippy).
+- `cargo test --workspace` (91 testes): `common` cobre o round-trip das
   mensagens IPC e os nomes serializados dos temas; `compositor` cobre a
   geometria das bordas e das regiões/visão geral; `shell-services` cobre o
   store de notificações/regiões, o servidor D-Bus e as chaves de settings;
   `frontend` (no host) cobre a calculadora do launcher e a janela horária do
-  night light (`frontend/src/night.rs`).
+  night light (`frontend/src/night.rs`); `compositor` cobre também o
+  `screencopy` (recorte de região e conversão de pixel) e o `gamma` (rampa de
+  identidade e direção do filtro).
 
 ## Peças (implementação C original)
 

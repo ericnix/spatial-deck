@@ -23,19 +23,12 @@ const MAX_DELAY: Duration = Duration::from_secs(30);
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Estado do backoff entre tentativas.
+#[derive(Default)]
 pub struct AuthGate {
     failures: u32,
     blocked_until: Option<Instant>,
 }
 
-impl Default for AuthGate {
-    fn default() -> Self {
-        Self {
-            failures: 0,
-            blocked_until: None,
-        }
-    }
-}
 
 impl AuthGate {
     /// Espera após a n-ésima falha: 1, 2, 4, 8, 16, 30, 30… segundos.

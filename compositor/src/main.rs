@@ -26,6 +26,8 @@ use std::{
 };
 
 mod canvas_render;
+mod gamma;
+mod gamma_gl;
 mod minimalist_render;
 mod screencopy;
 
@@ -50,7 +52,7 @@ use smithay::{
                 utils::CropRenderElement,
                 AsRenderElements, Kind,
             },
-            gles::GlesRenderer,
+            glow::GlowRenderer,
             utils::{draw_render_elements, on_commit_buffer_handler},
             Color32F, ExportMem, Frame, Renderer,
         },
@@ -192,6 +194,23 @@ fn main() -> Result<()> {
 // ---------------------------------------------------------------------------
 // Compositor Smithay
 // ---------------------------------------------------------------------------
+
+/// Ponto em coordenadas lógicas do canvas.
+type LogicalPoint = Point<f64, smithay::utils::Logical>;
+
+/// Acerto de ponteiro numa janela real: id, superfície e dois pontos.
+type WindowHit = (
+    u32,
+    WlSurface,
+    LogicalPoint,
+    Point<i32, smithay::utils::Logical>,
+);
+
+/// Acerto de ponteiro numa superfície: superfície + origem + posição.
+type SurfaceHit = (WlSurface, LogicalPoint, LogicalPoint);
+
+/// Janela pendente de mapeamento: (id, redimensionável, id pai, tamanho).
+type PendingWindow = (u32, bool, Option<u32>, Size<i32, smithay::utils::Logical>);
 
 #[derive(Debug, Clone, Copy)]
 struct CanvasTransform {
@@ -505,6 +524,12 @@ struct App {
     presented_at: Option<Instant>,
     /// Pedidos `wlr-screencopy` (grim) esperando o próximo render.
     screencopy: Vec<screencopy::ScreencopyRequest>,
+    /// Controle de gamma de um cliente externo (`wlr-gamma-control`).
+    gamma: Option<gamma::GammaControl>,
+    /// Night light do deck: rampa quente aplicada no frame composto.
+    night_light: bool,
+    /// Recursos do passe de gamma na GPU (criados no primeiro frame com rampa).
+    gamma_pass: Option<gamma_gl::GammaPass>,
     /// Alguém precisa de um quadro novo (captura wlr-screencopy, ...).
     needs_redraw: bool,
     /// Tela bloqueada: só o shell é desenhado e recebe input.
@@ -625,6 +650,9 @@ impl App {
             pending_screenshot: None,
             presented_at: None,
             screencopy: Vec::new(),
+            gamma: None,
+            night_light: false,
+            gamma_pass: None,
             needs_redraw: false,
             locked: false,
             lock_focus: None,
@@ -773,12 +801,7 @@ impl App {
     fn window_under(
         &self,
         location: Point<f64, smithay::utils::Logical>,
-    ) -> Option<(
-        u32,
-        WlSurface,
-        Point<f64, smithay::utils::Logical>,
-        Point<i32, smithay::utils::Logical>,
-    )> {
+    ) -> Option<WindowHit> {
         if self.overview.is_some() {
             let managed = self
                 .windows
@@ -862,11 +885,7 @@ impl App {
     fn shell_pointer_focus(
         &self,
         location: Point<f64, smithay::utils::Logical>,
-    ) -> Option<(
-        WlSurface,
-        Point<f64, smithay::utils::Logical>,
-        Point<f64, smithay::utils::Logical>,
-    )> {
+    ) -> Option<SurfaceHit> {
         let shell = self.shell_window.as_ref()?;
         let window_location = self
             .space
@@ -890,11 +909,7 @@ impl App {
     fn pointer_focus(
         &self,
         location: Point<f64, smithay::utils::Logical>,
-    ) -> Option<(
-        WlSurface,
-        Point<f64, smithay::utils::Logical>,
-        Point<f64, smithay::utils::Logical>,
-    )> {
+    ) -> Option<SurfaceHit> {
         // Com a tela bloqueada, todo o ponteiro é do shell (campo de senha).
         if self.locked {
             return self.shell_pointer_focus(location);
@@ -1008,7 +1023,7 @@ impl App {
     /// `parent` xdg já foi informado e é possível distinguir diálogos.
     fn finalize_pending_windows(
         &mut self,
-        pending: Vec<(u32, bool, Option<u32>, Size<i32, smithay::utils::Logical>)>,
+        pending: Vec<PendingWindow>,
     ) {
         if pending.is_empty() {
             return;
@@ -1397,10 +1412,13 @@ impl App {
             start_size: size,
             forward_buttons,
         });
-        self.windows
+        if let Some(candidate) = self
+            .windows
             .iter_mut()
             .find(|candidate| candidate.id == window_id)
-            .map(|candidate| candidate.allow_oversize = true);
+        {
+            candidate.allow_oversize = true;
+        }
         info!(window_id, ?edges, forward_buttons, "redimensionamento iniciado");
     }
 
@@ -1526,7 +1544,7 @@ impl App {
                 let title = managed
                     .window
                     .toplevel()
-                    .and_then(|toplevel| toplevel_title(toplevel))
+                    .and_then(toplevel_title)
                     .or_else(|| managed.window.x11_surface().map(|surface| surface.title()))
                     .unwrap_or_default();
                 ClusterPlacement {
@@ -1554,6 +1572,15 @@ impl App {
             .window
             .wl_surface()
             .map(|surface| surface.into_owned())
+    }
+
+    /// Liga/desliga a rampa quente do night light (muda o frame composto).
+    fn set_night_light(&mut self, enabled: bool) {
+        if self.night_light != enabled {
+            info!(enabled, "night light: rampa de gamma");
+            self.night_light = enabled;
+            self.needs_redraw = true;
+        }
     }
 
     /// Bloqueia a tela: só o shell continua desenhando e recebendo input.
@@ -1962,9 +1989,12 @@ impl App {
                 _ => {}
             },
             IpcMessage::SettingsState {
-                lock_after_minutes, ..
+                lock_after_minutes,
+                night_light,
+                ..
             } => {
                 self.lock_after_minutes = lock_after_minutes;
+                self.set_night_light(night_light);
             }
             IpcMessage::SetWallpaper { data, mime, mode } => {
                 let mode = normalize_wallpaper_mode(&mode);
@@ -2074,7 +2104,6 @@ impl App {
             | IpcMessage::PowerProfileSet { .. }
             | IpcMessage::Osd { .. }
             | IpcMessage::SettingsRequest
-            | IpcMessage::SetSetting { .. }
             | IpcMessage::ToggleSessionMenu
             | IpcMessage::LockState { .. }
             | IpcMessage::UnlockAttempt { .. }
@@ -2083,6 +2112,12 @@ impl App {
                 // `shell-services` (Unix) e o frontend (WebSocket). O
                 // compositor não precisa agir sobre elas.
             }
+            IpcMessage::SetSetting { key, value } if key == "night-light" => {
+                // O frontend persiste a chave; o compositor é quem aplica a
+                // rampa de gamma no frame (vale para todas as janelas).
+                self.set_night_light(value.as_bool().unwrap_or(false));
+            }
+            IpcMessage::SetSetting { .. } => {}
         }
     }
 
@@ -2150,8 +2185,7 @@ impl App {
             .env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
             .envs(
                 self.xdisplay
-                    .map(|display| ("DISPLAY", format!(":{display}")))
-                    .into_iter(),
+                    .map(|display| ("DISPLAY", format!(":{display}"))),
             )
             // O compositor roda com o sysroot local do shell (GTK/WebKit).
             // Aplicativos e o Waydroid devem usar as bibliotecas do sistema.
@@ -2481,11 +2515,7 @@ impl App {
     fn layer_pointer_focus(
         &self,
         location: Point<f64, smithay::utils::Logical>,
-    ) -> Option<(
-        WlSurface,
-        Point<f64, smithay::utils::Logical>,
-        Point<f64, smithay::utils::Logical>,
-    )> {
+    ) -> Option<SurfaceHit> {
         let map = layer_map_for_output(&self.output);
         for wl_layer in [WlrLayer::Overlay, WlrLayer::Top] {
             let Some(layer) = map.layer_under(wl_layer, location) else {
@@ -2547,10 +2577,10 @@ fn window_identity(window: &Window) -> (String, String) {
 /// Elementos de uma layer surface (superfície + popups) na posição ancorada
 /// pelo `LayerMap`. Layers não participam do pan/zoom do canvas.
 fn layer_surface_elements(
-    renderer: &mut GlesRenderer,
+    renderer: &mut GlowRenderer,
     layer: &DesktopLayerSurface,
     location: Point<i32, smithay::utils::Logical>,
-) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
+) -> Vec<WaylandSurfaceRenderElement<GlowRenderer>> {
     let mut elements = Vec::new();
     for (popup, popup_offset) in PopupManager::popups_for_surface(layer.wl_surface()) {
         let offset = location + popup_offset - popup.geometry().loc;
@@ -2680,12 +2710,11 @@ impl CompositorHandler for App {
                 .windows
                 .iter_mut()
                 .find(|managed| managed.id == id)
-                .map(|managed| {
+                .and_then(|managed| {
                     managed.world = world;
                     managed.size = size;
                     managed.window.toplevel().cloned()
-                })
-                .flatten();
+                });
             if let Some(toplevel) = toplevel {
                 info!(
                     window_id = id,
@@ -3402,6 +3431,14 @@ fn run_compositor(
         screencopy::protocol::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1,
         (),
     >(screencopy::SCREENCOPY_VERSION, ());
+
+    // `wlr-gamma-control` também é nosso (ver `gamma.rs`): é ele que dá
+    // gamma real ao night light no modo aninhado.
+    display_handle.create_global::<
+        App,
+        gamma::protocol::zwlr_gamma_control_manager_v1::ZwlrGammaControlManagerV1,
+        (),
+    >(1, ());
     let mut clients = Vec::new();
 
     // XWayland é opcional: se não estiver instalado ou falhar, o desktop
@@ -3416,7 +3453,7 @@ fn run_compositor(
         .with_inner_size(LogicalSize::new(1280.0, 720.0))
         .with_min_inner_size(LogicalSize::new(720.0, 480.0))
         .with_title("Spatial Deck");
-    let (mut backend, mut winit) = winit::init_from_attributes::<GlesRenderer>(attributes)
+    let (mut backend, mut winit) = winit::init_from_attributes::<GlowRenderer>(attributes)
         .map_err(|error| anyhow::anyhow!("falha ao abrir backend winit: {error:?}"))?;
 
     let start_time = Instant::now();
@@ -3959,8 +3996,8 @@ fn run_compositor(
             let (renderer, mut framebuffer) = backend.bind()?;
             // Coleta manual: o `Space` não escala superfícies, então cada
             // janela é envolvida num elemento que aplica o zoom do canvas.
-            let mut shell_elements: Vec<ScaledSurfaceElement<GlesRenderer>> = Vec::new();
-            let mut window_raw: Vec<ScaledSurfaceElement<GlesRenderer>> = Vec::new();
+            let mut shell_elements: Vec<ScaledSurfaceElement<GlowRenderer>> = Vec::new();
+            let mut window_raw: Vec<ScaledSurfaceElement<GlowRenderer>> = Vec::new();
             for window in state.space.elements_for_output(&state.output).rev() {
                 let is_shell = state
                     .shell_window
@@ -3986,7 +4023,7 @@ fn run_compositor(
                 if (zoom - 1.0).abs() < 1e-4 {
                     target.extend(
                         window
-                            .render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(
+                            .render_elements::<WaylandSurfaceRenderElement<GlowRenderer>>(
                                 renderer,
                                 location,
                                 smithay::utils::Scale::from(1.0),
@@ -4002,8 +4039,8 @@ fn run_compositor(
 
             // Layers de clientes externos (barras, OSDs, overlays) ficam fora
             // do canvas: posição e tamanho vêm do `LayerMap`, escala 1:1.
-            let mut layer_bottom: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = Vec::new();
-            let mut layer_top: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = Vec::new();
+            let mut layer_bottom: Vec<WaylandSurfaceRenderElement<GlowRenderer>> = Vec::new();
+            let mut layer_top: Vec<WaylandSurfaceRenderElement<GlowRenderer>> = Vec::new();
             {
                 let map = layer_map_for_output(&state.output);
                 for wl_layer in [WlrLayer::Background, WlrLayer::Bottom] {
@@ -4032,7 +4069,7 @@ fn run_compositor(
                     ),
                     None => smithay::utils::Rectangle::new(Point::from((0, 0)), size),
                 };
-            let window_elements: Vec<CropRenderElement<ScaledSurfaceElement<GlesRenderer>>> =
+            let window_elements: Vec<CropRenderElement<ScaledSurfaceElement<GlowRenderer>>> =
                 window_raw
                     .into_iter()
                     .filter_map(|element| {
@@ -4046,7 +4083,7 @@ fn run_compositor(
 
             // Chrome do shell por cima das janelas: a superfície do shell é
             // recortada em cada área do HUD/deck/gaveta e desenhada por último.
-            let mut chrome: Vec<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>> =
+            let mut chrome: Vec<CropRenderElement<WaylandSurfaceRenderElement<GlowRenderer>>> =
                 Vec::new();
             if let Some(shell) = state.shell_window.as_ref() {
                 for rect in state.chrome_rects.iter().copied() {
@@ -4055,7 +4092,7 @@ fn run_compositor(
                             Point::from((rect.loc.x, rect.loc.y)),
                             smithay::utils::Size::from((rect.size.w, rect.size.h)),
                         );
-                    let shell_elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> = shell
+                    let shell_elements: Vec<WaylandSurfaceRenderElement<GlowRenderer>> = shell
                         .window
                         .render_elements(
                             renderer,
@@ -4112,13 +4149,18 @@ fn run_compositor(
 
             // Readback do back buffer com o frame acabado de renderizar (o
             // `submit` acontece depois): atende o screenshot (Print/IPC) e as
-            // capturas `wlr-screencopy` (grim) no mesmo passe.
-            let precisa_ler =
-                state.pending_screenshot.is_some() || !state.screencopy.is_empty();
+            // capturas `wlr-screencopy` (grim). O back buffer ainda não passou
+            // pela rampa de gamma, então ela é aplicada na CPU aqui — só no
+            // que foi lido, custo de uma leitura avulsa.
+            let gamma = state.effective_gamma().map(<[u16]>::to_vec);
+            let precisa_ler = state.pending_screenshot.is_some() || !state.screencopy.is_empty();
             if precisa_ler {
                 let (width, height) = (size.w, size.h);
                 match capture_rgba(renderer, &framebuffer, width, height) {
-                    Ok(rgba) => {
+                    Ok(mut rgba) => {
+                        if let Some(lut) = gamma.as_deref() {
+                            gamma::apply_lut(&mut rgba, lut);
+                        }
                         if !state.screencopy.is_empty() {
                             state.complete_screencopy(&rgba, size);
                         }
@@ -4152,6 +4194,40 @@ fn run_compositor(
                     }
                     Err(error) => {
                         warn!(?error, "falha ao religar a surface antes do submit");
+                    }
+                }
+
+            }
+
+            // Passe de gamma na GPU: roda com o frame pronto e antes do
+            // `submit`. Custo de uma cópia e um quad — sem readback por frame
+            // (a versão lia o framebuffer na CPU e gastava ~78% de CPU).
+            if let Some(ramp) = gamma.as_deref() {
+                let (width, height) = (size.w, size.h);
+                // Criar o passe exige `with_context`, que chama
+                // `eglMakeCurrent(NO_SURFACE)` e desvincula a janela (o mesmo
+                // efeito do `map_texture`): por isso a criação acontece uma
+                // vez só e um frame vazio religa a surface logo depois. A cada
+                // frame seguinte o contexto já está corrente e o passe usa o
+                // `glow::Context` guardado, sem tocar no vínculo.
+                if state.gamma_pass.is_none() {
+                    match renderer.with_context(|gl| gamma_gl::GammaPass::new(gl, width, height)) {
+                        Ok(Ok(pass)) => state.gamma_pass = Some(pass),
+                        Ok(Err(error)) => warn!(%error, "gamma: falha ao criar o passe"),
+                        Err(error) => warn!(?error, "gamma: falha no contexto GL"),
+                    }
+                    match renderer.render(&mut framebuffer, size, Transform::Flipped180) {
+                        Ok(empty_frame) => {
+                            let _ = empty_frame.finish();
+                        }
+                        Err(error) => {
+                            warn!(?error, "gamma: falha ao religar a surface");
+                        }
+                    }
+                }
+                if let Some(pass) = state.gamma_pass.as_mut() {
+                    if let Err(error) = pass.apply(ramp, width, height) {
+                        warn!(%error, "gamma: falha no passe da GPU");
                     }
                 }
             }
@@ -4824,7 +4900,7 @@ where
         };
         let src = &data[source_row * stride..source_row * stride + stride];
         let dst = &mut rgba[row * stride..row * stride + stride];
-        for (pixel, bytes) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+        for (pixel, bytes) in src.as_chunks::<4>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
             bytes[0] = pixel[2];
             bytes[1] = pixel[1];
             bytes[2] = pixel[0];
@@ -4928,7 +5004,7 @@ fn wallpaper_files() -> Vec<PathBuf> {
             Some((modified, path))
         })
         .collect();
-    files.sort_by(|left, right| right.0.cmp(&left.0));
+    files.sort_by_key(|entry| std::cmp::Reverse(entry.0));
     files.into_iter().map(|(_, path)| path).collect()
 }
 

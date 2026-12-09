@@ -2226,16 +2226,9 @@ html[data-locked="1"] #toast {
 
 /* ------------------------------------------------------- night light */
 
-/* No modo aninhado não existe gamma no compositor (o Smithay 0.7 não expõe
-   zwlr-gamma-control), então o efeito é um filtro quente sobre o shell.
-   Janelas reais, que são superfícies do compositor, ficam de fora — limitação
-   documentada até a etapa 11 entregar gamma real no modo direto. */
-/* Filtra os elementos de topo (um a um): aplicar em `html` é ignorado pelo
-   WebKit e aplicar em `body` criaria um containing block que quebraria os
-   `position: fixed` (inset: 0) dos filhos. */
-html[data-night="1"] body > * {
-  filter: sepia(.42) saturate(1.18) hue-rotate(-8deg) brightness(.93) contrast(1.03);
-}
+/* O efeito do night light não é mais um filtro CSS: o compositor aplica a
+   rampa de gamma (`wlr-gamma-control`) no frame composto, cobrindo janelas
+   reais também. O atributo `data-night` fica no <html> só como estado de UI. */
 
 
 /* ------------------------------------------------- agendamento night light */

@@ -243,7 +243,7 @@ fn copy_into_shm(
 /// RGBA (4 bytes/pixel) → `XRGB8888` little-endian (`B,G,R,X`), na mesma
 /// ordem de pixels.
 fn rgba_row_to_xrgb(source: &[u8], target: &mut [u8]) {
-    for (pixel, bytes) in source.chunks_exact(4).zip(target.chunks_exact_mut(4)) {
+    for (pixel, bytes) in source.as_chunks::<4>().0.iter().zip(target.as_chunks_mut::<4>().0) {
         bytes[0] = pixel[2];
         bytes[1] = pixel[1];
         bytes[2] = pixel[0];

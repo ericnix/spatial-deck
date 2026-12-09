@@ -210,7 +210,7 @@ screen_y = world_y * scale + offset_y</pre>
         <span class="cc-tile__dot"></span>
         <span class="cc-tile__text"><b>Não perturbe</b><small id="cc-dnd-sub">Desligado</small></span>
       </button>
-      <button id="cc-night" class="cc-tile" type="button" data-cc-action="night-light" aria-pressed="false" title="Filtro quente no shell (no aninhado não há gamma)">
+      <button id="cc-night" class="cc-tile" type="button" data-cc-action="night-light" aria-pressed="false" title="Rampa de gamma no frame composto (todas as janelas)">
         <span class="cc-tile__dot"></span>
         <span class="cc-tile__text"><b>Night light</b><small id="cc-night-sub">desligado</small></span>
       </button>
@@ -253,7 +253,7 @@ screen_y = world_y * scale + offset_y</pre>
       <label class="bar-settings__check"><input id="cc-night-auto" type="checkbox"> Agendamento</label>
       <label class="cc-schedule__range">de <input id="cc-night-on" type="time" value="19:00"></label>
       <label class="cc-schedule__range">até <input id="cc-night-off" type="time" value="07:00"></label>
-      <small class="cc-schedule__note">Simulado no modo aninhado: filtro quente no shell (sem gamma no compositor).</small>
+      <small class="cc-schedule__note">Gamma real: o compositor aplica a rampa no frame composto (todas as janelas).</small>
     </div>
 
   <section id="session-menu" class="session-menu" hidden role="dialog" aria-label="Menu de sessão">

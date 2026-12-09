@@ -4793,7 +4793,7 @@ fn setup_control_center(window: &Window, document: &Document) -> Result<(), JsVa
                     show_toast(
                         &document_for_click,
                         if enabled {
-                            "Night light ligado (filtro quente no shell)."
+                            "Night light ligado: rampa de gamma no frame."
                         } else {
                             "Night light desligado."
                         },
@@ -5630,7 +5630,8 @@ fn hide_session_confirmation(document: &Document) {
 // Tela de bloqueio
 // ---------------------------------------------------------------------------
 
-/// Liga/desliga o night light (filtro quente no shell).
+/// Liga/desliga o night light (o compositor aplica a rampa de gamma no frame;
+/// o atributo fica só como estado de UI para o shell).
 fn apply_night_light(document: &Document, enabled: bool) {
     STATE.with(|state| state.borrow_mut().night_light = enabled);
     if let Ok(root) = document_element(document) {

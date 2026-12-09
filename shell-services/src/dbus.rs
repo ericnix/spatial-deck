@@ -1,5 +1,6 @@
 //! Servidor D-Bus `org.freedesktop.Notifications`.
 
+#![allow(clippy::too_many_arguments)] // assinatura da notificação segue o D-Bus
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -29,7 +30,7 @@ pub struct Notifier {
 /// Converte a lista plana `[id, label, id, label, …]` do protocolo.
 fn buttons_from(actions: &[String]) -> Vec<NotificationButton> {
     actions
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|pair| NotificationButton {
             key: pair[0].clone(),
             label: pair[1].clone(),
@@ -42,9 +43,7 @@ fn buttons_from(actions: &[String]) -> Vec<NotificationButton> {
 fn resolve_timeout(expire_timeout: i32, urgency: u8) -> Option<u64> {
     if expire_timeout > 0 {
         Some(expire_timeout as u64)
-    } else if expire_timeout == 0 {
-        None
-    } else if urgency >= 2 {
+    } else if expire_timeout == 0 || urgency >= 2 {
         None
     } else {
         Some(5_000)

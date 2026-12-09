@@ -759,6 +759,11 @@ para trazer a janela para frente.
 
 ## Pendências registradas (fora do escopo do plano)
 
+Todas **resolvidas** na sessão de revisão (screencopy, gamma, loop travado,
+injeção de teclas e clippy). Estado final: suíte com **91 testes**
+(26 common + 28 compositor + 7 frontend + 30 shell-services),
+`cargo clippy --workspace --all-targets` limpo e smoke test completo.
+
 1. ~~**`wlr-screencopy-unstable-v1`**~~ — **RESOLVIDO**: protocolo
    implementado à mão (`compositor/protocols/*.xml` + `wayland-scanner` +
    `compositor/src/screencopy.rs`), anunciando v1 com buffer `wl_shm`
@@ -767,9 +772,27 @@ para trazer a janela para frente.
    minimizada responde `failed` em 0,17 s (não trava). `wf-recorder` não está
    instalado aqui — a gravação de tela continua fora do escopo, mas o caminho
    shm é o mesmo.
-2. **Gamma real do night light** (`zwlr-gamma-control-v1`): indisponível no
-   modo aninhado; hoje é um filtro CSS no shell e as janelas reais ficam de
-   fora. Vale retomar quando houver modo direto (TTY/DRM).
+2. ~~**Gamma real do night light**~~ — **RESOLVIDO**: o
+   `wlr-gamma-control-unstable-v1` foi implementado como no screencopy
+   (XML vendored + `wayland-scanner`, `compositor/src/gamma.rs`) e a rampa é
+   aplicada **na GPU** no frame composto (`compositor/src/gamma_gl.rs`):
+   cópia do back buffer para uma textura + quad de tela cheia com shader que
+   busca cada canal na LUT. O night light do deck usa a mesma rampa (~4500K),
+   então o efeito vale para **todas** as janelas — era a limitação do filtro
+   CSS, que só tingia o shell. Um controlador externo por saída (o segundo
+   recebe `failed`) e as capturas aplicam a rampa na CPU para mostrar o que
+   está na tela.
+   - Primeira versão lia o framebuffer na CPU: **78% de CPU** com o night
+     light ligado. Com o passe na GPU: **4,4% vs 3,5%** sem gamma (~1% a mais).
+   - Armadilha encontrada: `EGLContext::make_current()` do Smithay usa
+     `NO_SURFACE` (a mesma do `map_texture`), então o `with_context` desvincula
+     a janela — por isso o contexto glow é guardado no passe e a criação dos
+     recursos religa a surface com um frame vazio.
+   - **Bug reportado na validação**: o efeito saía só numa parte do canvas
+     porque o passe era criado uma única vez com o tamanho da janela da
+     época. Corrigido passando `width`/`height` atuais a cada frame (medição
+     depois do resize: **99% da largura e 95% da altura** cobertas, antes
+     parcial).
 3. ~~**Loop principal trava com a janela do deck oculta**~~ — **RESOLVIDO**:
    o render passou a ser guiado pelo `RedrawRequested` do winit (que só chega
    com o frame callback pedido no `submit`). Com a janela oculta o loop não
@@ -792,5 +815,10 @@ para trazer a janela para frente.
      relacionadas: o render da central não regrava o campo enquanto ele está
      em edição, e a persistência acontece no evento `input` (não só no
      `change` do blur).
-5. **`cargo clippy`** não está instalado aqui; rodar em outra máquina antes
-   de qualquer release.
+5. ~~**`cargo clippy`**~~ — **RESOLVIDO**: o toolchain do sistema Fedora não
+   traz clippy nem rustfmt e não há sudo; instalado **rustup no espaço do
+   usuário** (`~/.rustup`, `~/.cargo/bin`, sem tocar em `/usr`) com o
+   componente clippy. `cargo clippy --workspace --all-targets` roda **limpo**
+   após corrigir os 17 avisos (aliases de tipo, `as_chunks`, `sort_by_key`,
+   blocos idênticos, `OwnedValue`→`OwnedVariant` e a dependência `common` do
+   frontend marcada como falso positivo — só é usada no alvo wasm32).

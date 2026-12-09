@@ -11,9 +11,7 @@ use std::{collections::HashMap, fs, process::Stdio, time::Duration};
 use common::{BrightnessAction, IpcMessage, VolumeAction};
 use tokio::{process::Command, sync::mpsc, time::interval};
 use tracing::{debug, warn};
-use zbus::{
-    wire::OwnedObjectPath, zvariant::OwnedValue, Connection, Proxy,
-};
+use zbus::{wire::OwnedObjectPath, Connection, OwnedVariant, Proxy};
 
 const NM_NAME: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
@@ -75,7 +73,7 @@ pub async fn run(ipc: mpsc::Sender<IpcMessage>, mut commands: mpsc::Receiver<Sys
                 sample_brightness(&ipc, &mut last_brightness, brightness_seen).await;
                 volume_seen = true;
                 brightness_seen = true;
-                if tick % 3 == 0 {
+                if tick.is_multiple_of(3) {
                     sample_network(system.as_ref(), &ipc, &mut last_network).await;
                     sample_battery(system.as_ref(), &ipc, &mut last_battery).await;
                     sample_profiles(system.as_ref(), &ipc, &mut last_profiles).await;
@@ -724,7 +722,7 @@ async fn read_profiles(connection: Option<&Connection>) -> (bool, String, Vec<St
     let Ok(active) = proxy.get_property::<String>("ActiveProfile").await else {
         return (false, String::new(), Vec::new());
     };
-    let entries: Vec<HashMap<String, OwnedValue>> = proxy
+    let entries: Vec<HashMap<String, OwnedVariant>> = proxy
         .get_property("Profiles")
         .await
         .unwrap_or_default();
