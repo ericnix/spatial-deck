@@ -760,8 +760,8 @@ para trazer a janela para frente.
 ## Pendências registradas (fora do escopo do plano)
 
 Todas **resolvidas** na sessão de revisão (screencopy, gamma, loop travado,
-injeção de teclas e clippy). Estado final: suíte com **91 testes**
-(26 common + 28 compositor + 7 frontend + 30 shell-services),
+injeção de teclas e clippy). Estado atual: suíte com **95 testes**
+(30 common + 28 compositor + 7 frontend + 30 shell-services),
 `cargo clippy --workspace --all-targets` limpo e smoke test completo.
 
 1. ~~**`wlr-screencopy-unstable-v1`**~~ — **RESOLVIDO**: protocolo
@@ -822,3 +822,23 @@ injeção de teclas e clippy). Estado final: suíte com **91 testes**
    após corrigir os 17 avisos (aliases de tipo, `as_chunks`, `sort_by_key`,
    blocos idênticos, `OwnedValue`→`OwnedVariant` e a dependência `common` do
    frontend marcada como falso positivo — só é usada no alvo wasm32).
+
+## Aprimoramento posterior — tema Mondrian
+
+- Adicionado `CanvasTheme::Mondrian` ao IPC/serde e ao seletor do HUD e da
+  central de controle. O fundo usa papel marfim, divisões pretas e blocos
+  geométricos vermelhos, amarelos e azuis; tokens `--mondrian-*` compartilhados
+  entre o canvas e as barras.
+- Cada janela real aberta recebe um slot de cor estável. O alocador evita
+  reutilizar RGBs ainda em uso, percorre variações claras/escuras das três
+  primárias e libera a cor ao fechar a janela. A tinta da barra escolhe preto
+  ou branco para manter contraste.
+- O botão **Aplicações** recebeu mais recuo da borda inclinada: 36–48 px em
+  desktop e 24–36 px em viewport estreita; o gutter da gaveta aberta continua
+  alinhado ao trapézio.
+- Validação: tema e barras vistos em captura do host; quatro janelas de teste
+  confirmaram vermelho/amarelo/azul e uma variação de tom. Testes `common`,
+  `compositor`, `frontend` e `shell-services` passaram serializados: **95/95**.
+  `dbus::tests::capabilities_and_information` falhou uma vez com `UnexpectedEof`
+  durante execução paralela, mas passou isolado e na suíte serial. WASM build
+  e clippy do workspace passaram.

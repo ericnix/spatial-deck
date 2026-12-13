@@ -114,6 +114,36 @@
   --danger: #bf616a;
 }
 
+[data-canvas-theme="mondrian"] {
+  --bg-0: #f4f1e8;
+  --ink: #111111;
+  --muted: #343434;
+  --line: #111111;
+  --accent: #d62828;
+  --accent-2: #215fa7;
+  --accent-ink: #ffffff;
+  --hud-bg: rgba(244, 241, 232, .97);
+  --popover-bg: #f4f1e8;
+  --bg-glow-1: #f4f1e8;
+  --bg-glow-2: #f4f1e8;
+  --glow-border: #111111;
+  --glow-shadow: none;
+  --glow-bg: transparent;
+  --chip-bg: #f4f1e8;
+  --chip-bg-hover: #e8e2d3;
+  --chip-line-hover: #111111;
+  --card: #f4f1e8;
+  --card-line: #111111;
+  --danger: #d62828;
+
+  /* Tokens Mondrian compartilhados por canvas, chrome e barras das janelas. */
+  --mondrian-paper: #f4f1e8;
+  --mondrian-black: #111111;
+  --mondrian-red: #d62828;
+  --mondrian-yellow: #f2c14e;
+  --mondrian-blue: #215fa7;
+}
+
 * { box-sizing: border-box; }
 
 html, body { height: 100%; }
@@ -276,6 +306,98 @@ html.panning * {
   background: rgba(255, 255, 255, .025);
   color: var(--muted);
   font-size: 12px;
+}
+
+html[data-canvas-theme="mondrian"] body {
+  color: var(--mondrian-black);
+  background: var(--mondrian-paper);
+}
+
+html[data-canvas-theme="mondrian"] #grid {
+  background: transparent;
+}
+
+html[data-canvas-theme="mondrian"] .window-card {
+  border: 2px solid var(--mondrian-black);
+  border-radius: 0;
+  background: var(--mondrian-paper);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: none;
+}
+
+html[data-canvas-theme="mondrian"] .window-card:hover,
+html[data-canvas-theme="mondrian"] .window-card.dragging {
+  border-color: var(--mondrian-black);
+  box-shadow: 0 0 0 2px var(--mondrian-black);
+}
+
+html[data-canvas-theme="mondrian"] .window-card__bar {
+  border-bottom: 2px solid var(--mondrian-black);
+  border-radius: 0;
+  background: var(--mondrian-paper);
+  color: var(--mondrian-black);
+}
+
+html[data-canvas-theme="mondrian"] .window-card__bar b,
+html[data-canvas-theme="mondrian"] .window-card__id,
+html[data-canvas-theme="mondrian"] .window-card__z,
+html[data-canvas-theme="mondrian"] .window-card__close {
+  color: var(--mondrian-black);
+}
+
+html[data-canvas-theme="mondrian"] .window-card[data-mondrian-color] .window-card__bar {
+  background: var(--mondrian-window-color);
+  color: var(--mondrian-window-ink);
+}
+
+html[data-canvas-theme="mondrian"] .window-card[data-mondrian-color] .window-card__bar b,
+html[data-canvas-theme="mondrian"] .window-card[data-mondrian-color] .window-card__id,
+html[data-canvas-theme="mondrian"] .window-card[data-mondrian-color] .window-card__z,
+html[data-canvas-theme="mondrian"] .window-card[data-mondrian-color] .window-card__close {
+  color: var(--mondrian-window-ink);
+}
+
+html[data-canvas-theme="mondrian"] .window-card[data-mondrian-color] .dots i {
+  background: var(--mondrian-window-ink);
+  opacity: .7;
+}
+
+html[data-canvas-theme="mondrian"] .window-card__body {
+  background: var(--mondrian-paper);
+  color: var(--mondrian-black);
+}
+
+html[data-canvas-theme="mondrian"] .window-card:not([data-mondrian-color]) .dots i {
+  background: var(--mondrian-black);
+  opacity: .7;
+}
+
+/* Cartões de demonstração também mostram as três primárias quando ainda não
+   há uma janela real ocupando aquele id. */
+html[data-canvas-theme="mondrian"] .window-card[data-window-id="1"]:not([data-mondrian-color]) .window-card__bar {
+  background: var(--mondrian-red);
+  color: #ffffff;
+}
+html[data-canvas-theme="mondrian"] .window-card[data-window-id="2"]:not([data-mondrian-color]) .window-card__bar {
+  background: var(--mondrian-yellow);
+  color: var(--mondrian-black);
+}
+html[data-canvas-theme="mondrian"] .window-card[data-window-id="3"]:not([data-mondrian-color]) .window-card__bar {
+  background: var(--mondrian-blue);
+  color: #ffffff;
+}
+html[data-canvas-theme="mondrian"] .window-card[data-window-id="4"]:not([data-mondrian-color]) .window-card__bar {
+  background: #e97777;
+  color: var(--mondrian-black);
+}
+
+html[data-canvas-theme="mondrian"] .window-card[data-window-id]:not([data-mondrian-color]) .window-card__bar b,
+html[data-canvas-theme="mondrian"] .window-card[data-window-id]:not([data-mondrian-color]) .window-card__id,
+html[data-canvas-theme="mondrian"] .window-card[data-window-id]:not([data-mondrian-color]) .window-card__z,
+html[data-canvas-theme="mondrian"] .window-card[data-window-id]:not([data-mondrian-color]) .window-card__close {
+  color: inherit;
 }
 
 .window-card__bar b {
@@ -628,7 +750,9 @@ html.panning * {
   align-items: center;
   gap: 7px;
   min-height: 62px;
-  padding: 9px 24px;
+  /* O início do trapézio está a 2.5% da largura. O conteúdo ganha um
+     recuo próprio para a linha inclinada não tocar o botão Aplicações. */
+  padding: 9px clamp(36px, 4vw, 48px);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1742,7 +1866,7 @@ html.panning * {
   #hud { gap: 8px; }
   .theme-chip { padding: 0 8px; }
   .hud-action { padding: 0 8px; font-size: 11px; }
-  .deck__row { padding: 8px 14px; gap: 4px; }
+  .deck__row { padding: 8px clamp(24px, 5vw, 36px); gap: 4px; }
 }
 
 @media (max-width: 700px) {

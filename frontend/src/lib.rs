@@ -21,6 +21,9 @@ pub mod minimalist_theme;
 pub mod minimalist_dark_theme;
 
 #[cfg(target_arch = "wasm32")]
+pub mod mondrian_theme;
+
+#[cfg(target_arch = "wasm32")]
 pub mod drawing;
 
 #[cfg(target_arch = "wasm32")]

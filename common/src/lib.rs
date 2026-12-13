@@ -16,7 +16,10 @@ use serde::{Deserialize, Serialize};
 
 pub mod theme;
 
-pub use theme::CanvasTheme;
+pub use theme::{
+    mondrian_next_window_slot, mondrian_window_rgb, mondrian_window_uses_dark_ink, CanvasTheme,
+    MONDRIAN_PRIMARY_RGB, MONDRIAN_WINDOW_SLOT_CAPACITY,
+};
 
 /// Faixa superior ocupada pelo HUD, em px lógicos. A visão geral não desenha
 /// miniaturas sob ela.

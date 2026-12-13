@@ -3969,7 +3969,7 @@ fn run_compositor(
 
         let minimalist_theme = matches!(
             state.theme,
-            CanvasTheme::Minimalist | CanvasTheme::MinimalistDark
+            CanvasTheme::Minimalist | CanvasTheme::MinimalistDark | CanvasTheme::Mondrian
         );
 
         let minimalist_borders: Vec<Rectangle<i32, smithay::utils::Physical>> =
@@ -4118,6 +4118,8 @@ fn run_compositor(
                 CanvasTheme::MinimalistDark => Color32F::new(0.0, 0.0, 0.0, 1.0),
                 // Fundo Nord (nord0).
                 CanvasTheme::Nord => Color32F::new(0.180, 0.204, 0.251, 1.0),
+                // Papel marfim do tema Mondrian.
+                CanvasTheme::Mondrian => Color32F::new(0.957, 0.945, 0.910, 1.0),
                 _ => Color32F::new(0.027, 0.039, 0.067, 1.0),
             };
             frame.clear(clear_color, &[damage])?;

@@ -12,27 +12,28 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashSet,
+    collections::{HashMap, HashSet},
 };
 
 use common::{
     fuzzy_score, push_recent, toggle_favorite, CanvasRegion, CanvasTheme, CanvasZoom, ChromeRect,
     BrightnessAction, ClusterPlacement, DesktopApp, IpcMessage, MediaAction,
     NotificationButton, NotificationItem, SessionActionKind, TrayItem, TrayMenuEntry, VolumeAction,
+    mondrian_next_window_slot, mondrian_window_rgb, mondrian_window_uses_dark_ink,
     NOTIFICATION_CLOSED_DISMISSED, NOTIFICATION_CLOSED_EXPIRED,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::{closure::Closure, prelude::*, JsCast};
 use web_sys::{
     CanvasRenderingContext2d, CloseEvent, Document, DomRect, Element, Event, HtmlCanvasElement,
-    HtmlInputElement, HtmlSelectElement, HtmlTextAreaElement, KeyboardEvent, MessageEvent,
+    HtmlElement, HtmlInputElement, HtmlSelectElement, HtmlTextAreaElement, KeyboardEvent, MessageEvent,
     PointerEvent, WebSocket, WheelEvent, Window,
 };
 
 use crate::{
     drawing, minimalist_dark_theme,
     night::{night_window_active, parse_hhmm},
-    minimalist_theme,
+    minimalist_theme, mondrian_theme,
 };
 
 const WS_URL: &str = "ws://127.0.0.1:7337";
@@ -86,7 +87,7 @@ const MONTHS_FULL: [&str; 12] = [
     "Novembro",
     "Dezembro",
 ];
-const THEMES: [CanvasTheme; 5] = CanvasTheme::ALL;
+const THEMES: [CanvasTheme; 6] = CanvasTheme::ALL;
 
 /// Altura da barra de título de uma janela real: 1px de borda + 38px da barra.
 const CARD_BAR: f64 = 39.0;
@@ -250,6 +251,8 @@ struct State {
     recent: Vec<String>,
     /// Posições atuais dos cartões no espaço de mundo.
     cards: Vec<Card>,
+    /// Slot Mondrian atribuído a cada janela real aberta (estável até fechar).
+    mondrian_window_colors: HashMap<u32, usize>,
     /// Visão geral sem janelas reais: os cartões do shell formam a grade.
     card_overview: bool,
     /// Ferramenta do deck que redimensiona janelas reais ao arrastar.
@@ -343,6 +346,7 @@ impl Default for State {
             favorites: Vec::new(),
             recent: Vec::new(),
             cards: CARDS.to_vec(),
+            mondrian_window_colors: HashMap::new(),
             card_overview: false,
             resize_tool: false,
             notifications: Vec::new(),
@@ -537,6 +541,7 @@ fn sync_theme_buttons(document: &Document, active: CanvasTheme) {
             CanvasTheme::MinimalistDark => "Minimalista Negro",
             CanvasTheme::OxidizedIron => "Ferro Oxidado",
             CanvasTheme::Nord => "Nord",
+            CanvasTheme::Mondrian => "Mondrian",
         };
         let _ = label.set_text_content(Some(text));
     }
@@ -650,6 +655,12 @@ fn draw_grid(window: &Window, document: &Document) -> Result<(), JsValue> {
         return Ok(());
     }
 
+    if theme == CanvasTheme::Mondrian {
+        mondrian_theme::draw(&context, width, height)?;
+        let _ = window;
+        return Ok(());
+    }
+
     context.clear_rect(0.0, 0.0, width, height);
 
     let step = adaptive_step(40.0 * scale);
@@ -687,6 +698,7 @@ fn grid_colors(theme: CanvasTheme) -> (&'static str, &'static str) {
     match theme {
         CanvasTheme::OxidizedIron => ("rgba(198,140,92,.10)", "rgba(198,140,92,.22)"),
         CanvasTheme::Nord => ("rgba(136,192,208,.10)", "rgba(136,192,208,.22)"),
+        CanvasTheme::Mondrian => ("rgba(17,17,17,.15)", "rgba(17,17,17,.3)"),
         _ => ("rgba(130,170,235,.10)", "rgba(130,170,235,.22)"),
     }
 }
@@ -1860,10 +1872,9 @@ fn send_close_window(window_id: u32) {
 
 fn remove_card(window_id: u32) {
     STATE.with(|state| {
-        state
-            .borrow_mut()
-            .cards
-            .retain(|card| card.id != window_id);
+        let mut state = state.borrow_mut();
+        state.cards.retain(|card| card.id != window_id);
+        state.mondrian_window_colors.remove(&window_id);
     });
     if let Some(window) = web_sys::window() {
         if let Some(document) = window.document() {
@@ -2350,8 +2361,22 @@ fn apply_server_cluster(placements: &[ClusterPlacement]) {
         // Tamanho zero significa cartão de demonstração: só a posição muda.
         let sized = placement.w > 0.0 && placement.h > 0.0;
 
-        let card = STATE.with(|state| {
+        let (card, color_slot) = STATE.with(|state| {
             let mut state = state.borrow_mut();
+            let color_slot = if let Some(slot) = state.mondrian_window_colors.get(&id) {
+                *slot
+            } else {
+                let used_colors: Vec<[u8; 3]> = state
+                    .mondrian_window_colors
+                    .values()
+                    .map(|slot| mondrian_window_rgb(*slot))
+                    .collect();
+                // Não recicla nenhuma cor já atribuída enquanto a janela
+                // estiver aberta; o slot liberado ao fechar volta à paleta.
+                let slot = mondrian_next_window_slot(&used_colors).unwrap_or_default();
+                state.mondrian_window_colors.insert(id, slot);
+                slot
+            };
             let entry = match state.cards.iter_mut().find(|entry| entry.id == id) {
                 Some(entry) => entry,
                 None => {
@@ -2373,16 +2398,39 @@ fn apply_server_cluster(placements: &[ClusterPlacement]) {
                 entry.w = placement.w;
                 entry.h = placement.h;
             }
-            Some(*entry)
+            (Some(*entry), color_slot)
         });
 
         ensure_card(&document, id, &placement.title);
+        apply_mondrian_window_color(&document, id, color_slot);
         if let Some(card) = card {
             apply_card_geometry(&document, card);
         }
     }
 
     let _ = update_glow(&document);
+}
+
+/// Aplica a cor da barra do cartão de uma janela real. A atribuição é um slot
+/// estável; a família (R/Y/B) e o tom vêm da paleta comum do tema.
+fn apply_mondrian_window_color(document: &Document, id: u32, slot: usize) {
+    let Some(element) = document.get_element_by_id(&format!("card-{id}")) else {
+        return;
+    };
+    let Ok(element) = element.dyn_into::<HtmlElement>() else {
+        return;
+    };
+    let rgb = mondrian_window_rgb(slot);
+    let hex = format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2]);
+    let ink = if mondrian_window_uses_dark_ink(rgb) {
+        "#111111"
+    } else {
+        "#ffffff"
+    };
+    let _ = element.set_attribute("data-mondrian-color", &slot.to_string());
+    let style = element.style();
+    let _ = style.set_property("--mondrian-window-color", &hex);
+    let _ = style.set_property("--mondrian-window-ink", ink);
 }
 
 /// `?q=...` abre o launcher já filtrado (deep link). `%XX` é decodificado;
@@ -4684,6 +4732,7 @@ fn theme_label(theme: CanvasTheme) -> &'static str {
         CanvasTheme::MinimalistDark => "Minimalista Negro",
         CanvasTheme::OxidizedIron => "Ferro Oxidado",
         CanvasTheme::Nord => "Nord",
+        CanvasTheme::Mondrian => "Mondrian",
     }
 }
 
@@ -7188,4 +7237,3 @@ fn set_status(text: &str) {
     };
     let _ = set_text(&document, "status", text);
 }
-

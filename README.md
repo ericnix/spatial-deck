@@ -34,8 +34,8 @@ gtk-layer-shell) continua no repositório como referência.
   histórico, DND e ações.
 - **Bandeja do sistema** (StatusNotifierItem) e **controle de mídia** (MPRIS)
   na barra.
-- **Cinco temas**: Padrão, Minimalista, Minimalista Negro, Ferro Oxidado e
-  Nord.
+- **Seis temas**: Padrão, Minimalista, Minimalista Negro, Ferro Oxidado,
+  Nord e Mondrian.
 - **Papel de parede** no canvas: cobrir a tela, telha no mundo ou imagem
   ancorada no mundo, com galeria e persistência nos settings.
 - **Janela aninhada redimensionável** (mínimo 720×480): o compositor
@@ -109,7 +109,7 @@ Variáveis úteis:
 
 | Variável | Padrão | Uso |
 | --- | --- | --- |
-| `SPATIAL_DECK_THEME` | `default` | Tema inicial passado na URL (`default`, `minimalist`, `minimalist-dark`, `oxidized-iron`, `nord`). |
+| `SPATIAL_DECK_THEME` | `default` | Tema inicial passado na URL (`default`, `minimalist`, `minimalist-dark`, `oxidized-iron`, `nord`, `mondrian`). |
 | `SPATIAL_DECK_URL` | `http://127.0.0.1:7338/?theme=…` | URL carregada pelo shell; sobrepõe o tema da URL. |
 | `SPATIAL_DECK_SOFTWARE` | desligado | `1` desativa a aceleração de hardware do WebKit no shell (fallback para drivers GL problemáticos). |
 | `RUST_LOG` | `info` | Nível de log do compositor (log em `/tmp/spatial-deck.log`). |
@@ -227,7 +227,7 @@ ficar oculto, e as setas ↑/↓ mudam a ordem dentro do grupo. A escolha tem o
 | Regiões | chips das regiões do canvas e `+` para salvar a vista atual |
 | Relógio | hora/data; clique abre o calendário mensal (‹ ›, hoje destacado) |
 | Status | estado da conexão IPC |
-| Temas | botão compacto com a lista dos cinco temas |
+| Temas | botão compacto com a lista dos seis temas |
 | Zoom | −, porcentagem, +, 1:1 e Ajustar |
 | Central de controle | gaveta com Wi-Fi, Bluetooth, DND, night light, tema, energia, volume e brilho |
 | Notificações | DND e histórico |
@@ -294,7 +294,7 @@ ficar acima das janelas.
 | Não perturbe | mesmo DND da barra (persistido em `notifications.json`) |
 | Night light | liga/desliga a rampa de gamma no frame composto (persistido em `night_light`) |
 | Horário do night light | abre o painel de agendamento: checkbox + janela `de`/`até` (`night_auto`, `night_on`, `night_off`); os campos recebem digitação real (o shell tem foco de teclado desde que é adotado) |
-| Tema do canvas | os cinco temas, com a precedência da URL documentada |
+| Tema do canvas | os seis temas, com a precedência da URL documentada |
 | Energia | alterna `PowerProfiles` (power-profiles-daemon/tuned-ppd) |
 | Sessão | abre o menu de sessão (suspender, reiniciar, desligar, sair do desktop) |
 | Bloqueio automático | alterna 0/1/5/10/15 min de inatividade até bloquear |
@@ -829,7 +829,7 @@ ao voltar abaixo do limiar, envia `state: false`. O compositor responde com
 - `SPATIAL_DECK_WEB_ROOT` pode apontar para outro diretório estático.
 - `cargo clippy --workspace --all-targets` roda limpo (rustup instalado no
   espaço do usuário; o toolchain do sistema Fedora não traz clippy).
-- `cargo test --workspace` (91 testes): `common` cobre o round-trip das
+- `cargo test --workspace` (95 testes): `common` cobre o round-trip das
   mensagens IPC e os nomes serializados dos temas; `compositor` cobre a
   geometria das bordas e das regiões/visão geral; `shell-services` cobre o
   store de notificações/regiões, o servidor D-Bus e as chaves de settings;
@@ -899,7 +899,7 @@ página escuta, por exemplo `{"t":"view","x":0,"y":0,"z":1}`.
 
 ## Temas do canvas
 
-O app de `web/rust/` (o fundo do compositor) tem cinco temas, trocáveis pelos
+O app de `web/rust/` (o fundo do compositor) tem seis temas, trocáveis pelos
 botões `.theme-chip` no HUD:
 
 | Tema | Seletor | Visual |
@@ -909,11 +909,18 @@ botões `.theme-chip` no HUD:
 | Minimalista Negro | `minimalist-dark` | fundo preto com traços claros, grade discreta |
 | Ferro Oxidado | `oxidized-iron` | ferrugem, verdete e metal, grade quente |
 | Nord | `nord` | paleta ártica (`nord0`–`nord15`), fundo azul-acinzentado |
+| Mondrian | `mondrian` | papel marfim, composição geométrica com linhas pretas e blocos vermelho/amarelo/azul; cada janela aberta recebe uma cor distinta (variações de tom até fechar); botão Aplicações com recuo maior da borda inclinada |
 
 No CSS cada tema é um bloco `[data-canvas-theme="…"]` que define as
 variáveis de cor, bordas, fundos da grade e os estilos da moldura
 `#active-window-glow` (o contorno do item em foco). O seletor é escrito no
 `<html>`.
+
+O tema Mondrian usa os tokens `--mondrian-red`, `--mondrian-yellow`,
+`--mondrian-blue` e `--mondrian-black`. O alocador reserva uma cor distinta
+por janela viva, preserva-a até fechar e escolhe texto preto/branco com
+contraste adequado. O botão Aplicações usa recuo CSS responsivo independente
+da borda inclinada do trapézio.
 
 O frontend guarda a escolha no `localStorage` (`spatial-deck.theme`) e marca o
 botão ativo. A URL tem precedência sobre a escolha salva:
