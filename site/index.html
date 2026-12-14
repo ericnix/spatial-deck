@@ -198,6 +198,14 @@
   .card b { display: block; font-size: 14.5px; margin-bottom: 5px; }
   .card span { color: var(--muted); font-size: 13.5px; line-height: 1.55; display: block; }
   .card .tag { display: inline-block; font-size: 11px; color: var(--accent); background: rgba(94, 234, 212, .1); border-radius: 6px; padding: 1px 7px; margin-bottom: 9px; }
+  .shot { margin: 34px 0 0; }
+  .shot img {
+    display: block; width: 100%; height: auto; border-radius: 16px;
+    border: 1px solid var(--line); background: var(--panel);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .35);
+  }
+  .shot figcaption { color: var(--muted); font-size: 13px; margin-top: 12px; line-height: 1.55; }
+  .shot figcaption b { color: var(--ink); }
 
   /* ------------------------------------------------- architecture */
   .arch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
@@ -445,10 +453,17 @@
         <div class="card"><span class="tag" data-i18n="f11.tag">security</span><b data-i18n="f11.t">Lock screen</b><span data-i18n="f11.d">A locked screen grabs the input, password via unix_chkpwd with backoff and idle locking.</span></div>
         <div class="card"><span class="tag" data-i18n="f12.tag">launcher</span><b data-i18n="f12.t">Launcher with search</b><span data-i18n="f12.d">Tolerant search, favorites, recents — plus a calculator: 2+2*3 becomes the first result.</span></div>
         <div class="card"><span class="tag" data-i18n="f13.tag">wallpaper</span><b data-i18n="f13.t">Wallpapers</b><span data-i18n="f13.d">Cover the screen, tile it in the world, or anchor one image to the canvas, with gallery and persistence.</span></div>
-        <div class="card"><span class="tag" data-i18n="f14.tag">themes</span><b data-i18n="f14.t">Five themes</b><span data-i18n="f14.d">Default, Minimalist, Minimalist Dark, Oxidized Iron and Nord — from the bar or by URL.</span></div>
+        <div class="card"><span class="tag" data-i18n="f14.tag">themes</span><b data-i18n="f14.t">Six themes</b><span data-i18n="f14.d">Default, Minimalist, Minimalist Dark, Oxidized Iron, Nord and Mondrian — from the bar or by URL. In Mondrian every open window gets its own title-bar color, with tone variations until it closes.</span></div>
         <div class="card"><span class="tag" data-i18n="f15.tag">layers</span><b data-i18n="f15.t">Above and below</b><span data-i18n="f15.d">Images and windows swap order with ▴/▾; “above” images are clipped over the windows.</span></div>
         <div class="card"><span class="tag" data-i18n="f16.tag">session</span><b data-i18n="f16.t">Session menu</b><span data-i18n="f16.d">Suspend, restart and shut down via logind; signing out closes only the nested desktop.</span></div>
       </div>
+
+      <figure class="shot">
+        <img src="mondrian.png" width="1280" height="720" loading="lazy"
+             alt="Spatial Deck com o tema Mondrian: fundo de papel marfim com blocos vermelho, amarelo e azul e janelas com barras de título coloridas"
+             data-i18n-alt="f14.alt">
+        <figcaption data-i18n="f14.shot"><b>Mondrian theme:</b> a paper background with black grid lines and primary-color blocks, plus a distinct title-bar color for every open window.</figcaption>
+      </figure>
     </div>
   </section>
 
@@ -641,7 +656,8 @@ SPATIAL_DECK_THEME=<span class="g">nord</span> ./run-rust.sh
       "f11.tag": "segurança", "f11.t": "Bloqueio de tela", "f11.d": "Tela bloqueada captura o input, senha via unix_chkpwd com backoff e bloqueio por inatividade.",
       "f12.tag": "launcher", "f12.t": "Launcher com busca", "f12.d": "Busca tolerante, favoritos, recentes — e calculadora: 2+2*3 vira o primeiro resultado.",
       "f13.tag": "wallpaper", "f13.t": "Wallpapers", "f13.d": "Cobrir a tela, telha no mundo ou imagem ancorada no canvas, com galeria e persistência.",
-      "f14.tag": "temas", "f14.t": "Cinco temas", "f14.d": "Padrão, Minimalista, Minimalista Negro, Ferro Oxidado e Nord — na barra ou por URL.",
+      "f14.tag": "temas", "f14.t": "Seis temas", "f14.d": "Padrão, Minimalista, Minimalista Negro, Ferro Oxidado, Nord e Mondrian — na barra ou por URL. No Mondrian cada janela aberta ganha uma cor de barra de título, com variações de tom até fechar.",
+      "f14.shot": "<b>Tema Mondrian:</b> fundo de papel com grade preta e blocos primários, e uma cor de barra de título própria para cada janela aberta.", "f14.alt": "Spatial Deck com o tema Mondrian: fundo de papel marfim com blocos vermelho, amarelo e azul e janelas com barras de título coloridas",
       "f15.tag": "camadas", "f15.t": "Acima e abaixo", "f15.d": "Imagens e janelas alternam de ordem com ▴/▾; imagens “acima” são recortadas sobre as janelas.",
       "f16.tag": "sessão", "f16.t": "Menu de sessão", "f16.d": "Suspender, reiniciar e desligar via logind; sair encerra só o desktop aninhado.",
       "a.kicker": "Arquitetura", "a.title": "Três processos, um contrato IPC",
@@ -724,7 +740,8 @@ SPATIAL_DECK_THEME=<span class="g">nord</span> ./run-rust.sh
       "f11.tag": "seguridad", "f11.t": "Pantalla de bloqueo", "f11.d": "Bloqueo que captura el input, clave vía unix_chkpwd con backoff y bloqueo por inactividad.",
       "f12.tag": "launcher", "f12.t": "Lanzador con búsqueda", "f12.d": "Búsqueda tolerante, favoritos, recientes — y una calculadora: 2+2*3 es el primer resultado.",
       "f13.tag": "wallpaper", "f13.t": "Fondos de pantalla", "f13.d": "Cubrir la pantalla, mosaico en el mundo o anclar una imagen al lienzo, con galería y persistencia.",
-      "f14.tag": "temas", "f14.t": "Cinco temas", "f14.d": "Predeterminado, Minimalista, Minimalista Oscuro, Hierro Oxidado y Nord — desde la barra o por URL.",
+      "f14.tag": "temas", "f14.t": "Seis temas", "f14.d": "Predeterminado, Minimalista, Minimalista Oscuro, Hierro Oxidado, Nord y Mondrian — desde la barra o por URL. En Mondrian cada ventana abierta recibe un color propio en la barra de título, con variaciones de tono hasta cerrarse.",
+      "f14.shot": "<b>Tema Mondrian:</b> fondo de papel con grilla negra y bloques primarios, y un color de barra de título propio para cada ventana abierta.", "f14.alt": "Spatial Deck con el tema Mondrian: fondo de papel marfil con bloques rojo, amarillo y azul y ventanas con barras de título de colores",
       "f15.tag": "capas", "f15.t": "Arriba y abajo", "f15.d": "Imágenes y ventanas cambian de orden con ▴/▾; las imágenes “de arriba” se recortan sobre las ventanas.",
       "f16.tag": "sesión", "f16.t": "Menú de sesión", "f16.d": "Suspender, reiniciar y apagar vía logind; salir cierra solo el escritorio anidado.",
       "a.kicker": "Arquitectura", "a.title": "Tres procesos, un contrato IPC",
@@ -807,7 +824,8 @@ SPATIAL_DECK_THEME=<span class="g">nord</span> ./run-rust.sh
       "f11.tag": "安全", "f11.t": "锁屏", "f11.d": "锁屏接管输入，密码经 unix_chkpwd 校验，带退避与空闲锁定。",
       "f12.tag": "launcher", "f12.t": "带搜索的启动器", "f12.d": "容错搜索、收藏、最近使用 —— 还有计算器：2+2*3 会成为第一个结果。",
       "f13.tag": "壁纸", "f13.t": "壁纸", "f13.d": "铺满屏幕、在世界中平铺，或把一张图锚定到画布，带图库与持久化。",
-      "f14.tag": "主题", "f14.t": "五套主题", "f14.d": "默认、极简、极简暗色、氧化铁与 Nord —— 可在栏中或通过 URL 选择。",
+      "f14.tag": "主题", "f14.t": "六套主题", "f14.d": "默认、极简、极简暗色、氧化铁、Nord 与 Mondrian —— 可在栏中或通过 URL 选择。Mondrian 中每个打开的窗口都有独立的标题栏颜色，并在关闭前保持稳定的色调变化。",
+      "f14.shot": "<b>Mondrian 主题：</b>纸色背景、黑色网格与三原色色块，每个打开的窗口都有专属的标题栏颜色。", "f14.alt": "Spatial Deck 的 Mondrian 主题：象牙纸色背景，红色、黄色和蓝色色块，窗口标题栏颜色各不相同",
       "f15.tag": "图层", "f15.t": "上下图层", "f15.d": "图片与窗口可用 ▴/▾ 调整顺序；“置顶”的图片会裁切显示在窗口之上。",
       "f16.tag": "会话", "f16.t": "会话菜单", "f16.d": "通过 logind 挂起、重启与关机；退出只关闭嵌入式桌面。",
       "a.kicker": "架构", "a.title": "三个进程，一份 IPC 契约",
@@ -877,6 +895,10 @@ SPATIAL_DECK_THEME=<span class="g">nord</span> ./run-rust.sh
       var chave = el.getAttribute("data-i18n-aria");
       if (chave && !(chave in BASE_ATTR)) BASE_ATTR[chave] = el.getAttribute("aria-label") || "";
     });
+    document.querySelectorAll("[data-i18n-alt]").forEach(function (el) {
+      var chave = el.getAttribute("data-i18n-alt");
+      if (chave && !(chave in BASE_ATTR)) BASE_ATTR[chave] = el.getAttribute("alt") || "";
+    });
   }
 
   function textoDe(chave) {
@@ -904,6 +926,11 @@ SPATIAL_DECK_THEME=<span class="g">nord</span> ./run-rust.sh
       var chave = el.getAttribute("data-i18n-aria");
       var valor = (I18N[lang] && I18N[lang][chave]) || BASE_ATTR[chave];
       if (valor != null) el.setAttribute("aria-label", valor);
+    });
+    document.querySelectorAll("[data-i18n-alt]").forEach(function (el) {
+      var chave = el.getAttribute("data-i18n-alt");
+      var valor = (I18N[lang] && I18N[lang][chave]) || BASE_ATTR[chave];
+      if (valor != null) el.setAttribute("alt", valor);
     });
 
     document.documentElement.lang = lang === "zh" ? "zh-CN" : lang;

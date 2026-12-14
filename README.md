@@ -429,6 +429,8 @@ WAYLAND_DISPLAY=spatial-deck grim -t jpeg -l 3 foto.jpg
   (mesma razão do screenshot: sem frame callback não há quadro novo).
 - `wf-recorder`/gravadores de tela não estão instalados aqui; o caminho shm do
   protocolo é o mesmo, mas a gravação em si continua fora do escopo.
+- As cores saem na ordem correta (validado contra uma captura do host); um
+  bug antigo invertia R e B nas capturas internas e no `grim`.
 - **Com a janela do deck oculta/minimizada** o pedido é respondido na hora
   com `screenshot_saved { ok: false }` e um toast pedindo para trazer o deck
   para frente: sem frame callback do host não há quadro novo, e renderizar

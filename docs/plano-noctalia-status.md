@@ -839,6 +839,15 @@ injeção de teclas e clippy). Estado atual: suíte com **95 testes**
 - O botão **Aplicações** recebeu mais recuo da borda inclinada: 36–48 px em
   desktop e 24–36 px em viewport estreita; o gutter da gaveta aberta continua
   alinhado ao trapézio.
+- **Bug de cor nas capturas**: `spatial-deck-shot` e `grim` saíam com R e B
+  trocados. O readback do GL chega em ordem R,G,B,X e o código convertia como
+  se fosse B,G,R,X; comparando com uma captura do host (papel `#f4f1e8`)
+  ficou evidente. Corrigido em `capture_rgba` (as capturas agora batem com a
+  tela; o grim herda a correção).
+- **Landing page**: `site/index.html` ganhou o tema Mondrian nas quatro
+  línguas (seis temas, barras de título por janela) e uma captura real com
+  legenda; publicado no GitHub Pages (branch `gh-pages`) e no Cloudflare
+  Pages. `docs/screenshots/tema-mondrian.png` guarda a mesma captura.
 - Validação: tema e barras vistos em captura do host; quatro janelas de teste
   confirmaram vermelho/amarelo/azul e uma variação de tom. Testes `common`,
   `compositor`, `frontend` e `shell-services` passaram serializados: **95/95**.

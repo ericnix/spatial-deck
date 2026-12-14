@@ -4884,13 +4884,13 @@ where
         .map_texture(&mapping)
         .map_err(|error| anyhow::anyhow!("map_texture: {error}"))?;
 
-    // Xbgr8888 em memória little-endian: B,G,R,X → RGBA (X vira opaco).
+    // O readback chega em ordem R,G,B,X (validado comparando com uma
+    // captura do host: o teste anterior invertia R e B e as capturas saíam
+    // com as cores trocadas).
     //
     // O readback do GL vem com a linha de baixo primeiro; o `flipped()` do
     // mapping confirma que o eixo Y está invertido, então invertemos só as
-    // linhas (não as colunas). Validado por comparação pixel a pixel com uma
-    // captura do host: só a inversão de linhas dá RMSE ~1,5% (as outras
-    // orientações ficam em 14–18%).
+    // linhas (não as colunas).
     let mut rgba = vec![0u8; data.len()];
     let flip_rows = mapping.flipped();
     let stride = (width * 4) as usize;
@@ -4903,9 +4903,9 @@ where
         let src = &data[source_row * stride..source_row * stride + stride];
         let dst = &mut rgba[row * stride..row * stride + stride];
         for (pixel, bytes) in src.as_chunks::<4>().0.iter().zip(dst.as_chunks_mut::<4>().0) {
-            bytes[0] = pixel[2];
+            bytes[0] = pixel[0];
             bytes[1] = pixel[1];
-            bytes[2] = pixel[0];
+            bytes[2] = pixel[2];
             bytes[3] = 0xff;
         }
     }
