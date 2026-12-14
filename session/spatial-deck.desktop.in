@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Spatial Deck
+Comment=Compositor Wayland do Spatial Deck em tela cheia (via gamescope)
+Comment[en]=Spatial Deck Wayland compositor in fullscreen (through gamescope)
+Comment[es]=Compositor Wayland de Spatial Deck a pantalla completa (vía gamescope)
+TryExec=/usr/bin/gamescope
+Exec=/usr/bin/gamescope --backend=drm --expose-wayland --force-windows-fullscreen -- @WRAPPER@
+DesktopNames=SpatialDeck
+Keywords=spatial;deck;wayland;gamescope;

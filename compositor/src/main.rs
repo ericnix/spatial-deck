@@ -3449,10 +3449,16 @@ fn run_compositor(
         start_xwayland(&display_handle, &x11_loop.handle());
     }
 
-    let attributes = WinitWindow::default_attributes()
+    let mut attributes = WinitWindow::default_attributes()
         .with_inner_size(LogicalSize::new(1280.0, 720.0))
         .with_min_inner_size(LogicalSize::new(720.0, 480.0))
         .with_title("Spatial Deck");
+    // Sessão própria (gamescope/DRM): a janela ocupa a saída inteira.
+    if env::var("SPATIAL_DECK_FULLSCREEN").as_deref() == Ok("1") {
+        attributes = attributes.with_fullscreen(Some(
+            smithay::reexports::winit::window::Fullscreen::Borderless(None),
+        ));
+    }
     let (mut backend, mut winit) = winit::init_from_attributes::<GlowRenderer>(attributes)
         .map_err(|error| anyhow::anyhow!("falha ao abrir backend winit: {error:?}"))?;
 

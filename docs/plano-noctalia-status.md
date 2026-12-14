@@ -757,6 +757,26 @@ para trazer a janela para frente.
   O estado final do `settings.json` foi devoluto ao da entrada da etapa
   (`night_light: false`, `night_auto: false`, tema `minimalist`).
 
+## Sessão própria no login (gamescope)
+
+- `compositor`: `SPATIAL_DECK_FULLSCREEN=1` faz a janela do winit pedir tela
+  cheia (`Fullscreen::Borderless`), usada pelo lançador da sessão.
+- `session/spatial-deck-session`: lançador (compositor + shell + serviços,
+  limpeza de socket/porta e encerramento em cascata).
+- `session/spatial-deck.desktop.in` + `session/install-session.sh`: entrada
+  `Spatial Deck` em `~/.local/share/wayland-sessions/` com wrapper em
+  `~/.local/bin` (o caminho do repositório tem espaços e não pode ir cru no
+  `Exec`).
+- Exec instalado: `gamescope --backend=drm --expose-wayland
+  --force-windows-fullscreen -- ~/.local/bin/spatial-deck-session`; o gamescope
+  é quem toma DRM/seat/entrada e o deck desenha em tela cheia.
+- **Validado aninhado** (gamescope `--backend=wayland` 1280×720 dentro do KDE):
+  compositor, shell, tema Mondrian e captura funcionaram. O caminho
+  `--backend=drm` não foi executado para não encerrar a sessão do usuário; a
+  alternativa de voltar ao Plasma no login permanece.
+- Instalação no sistema (se o greeter não ler `XDG_DATA_DIRS`): comando `sudo
+  install -Dm644 ... /usr/share/wayland-sessions/` impresso pelo script.
+
 ## Pendências registradas (fora do escopo do plano)
 
 Todas **resolvidas** na sessão de revisão (screencopy, gamma, loop travado,
