@@ -31,8 +31,9 @@ pub fn draw(context: &CanvasRenderingContext2d, width: f64, height: f64) -> Resu
     context.fill_rect(0.0, 0.0, x1, y1);
     context.set_fill_style_str(YELLOW);
     context.fill_rect(x1, y1, x2 - x1, y2 - y1);
+    // Um bloco por célula da grade: nenhuma linha preta corta a cor ao meio.
     context.set_fill_style_str(BLUE);
-    context.fill_rect(x2, y2, width - x2, height - y2);
+    context.fill_rect(x3, y2, width - x3, y3 - y2);
     context.set_fill_style_str(YELLOW);
     context.fill_rect(0.0, y2, x1, y3 - y2);
     context.set_fill_style_str(RED);

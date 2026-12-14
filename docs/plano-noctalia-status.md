@@ -829,6 +829,9 @@ injeção de teclas e clippy). Estado atual: suíte com **95 testes**
   central de controle. O fundo usa papel marfim, divisões pretas e blocos
   geométricos vermelhos, amarelos e azuis; tokens `--mondrian-*` compartilhados
   entre o canvas e as barras.
+- Composição: cada bloco de cor ocupa **uma única célula** da grade (o azul
+  estava preenchendo uma área 2×2 e as linhas pretas o cortavam em quatro
+  retângulos; agora é um bloco único no canto direito).
 - Cada janela real aberta recebe um slot de cor estável. O alocador evita
   reutilizar RGBs ainda em uso, percorre variações claras/escuras das três
   primárias e libera a cor ao fechar a janela. A tinta da barra escolhe preto
