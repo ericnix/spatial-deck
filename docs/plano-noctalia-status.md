@@ -774,8 +774,11 @@ para trazer a janela para frente.
   compositor, shell, tema Mondrian e captura funcionaram. O caminho
   `--backend=drm` não foi executado para não encerrar a sessão do usuário; a
   alternativa de voltar ao Plasma no login permanece.
-- Instalação no sistema (se o greeter não ler `XDG_DATA_DIRS`): comando `sudo
-  install -Dm644 ... /usr/share/wayland-sessions/` impresso pelo script.
+- **O greeter não listou a sessão do diretório do usuário**: o plasmalogin
+  roda como **root** (verificado em `ps`), então só enxerga
+  `/usr/share/wayland-sessions` (onde estão `plasma.desktop` e `mango.desktop`).
+  Instalação no sistema exige sudo (sem senha no ambiente) — criado
+  `session/install-session-system.sh` para o usuário rodar um comando só.
 
 ## Pendências registradas (fora do escopo do plano)
 

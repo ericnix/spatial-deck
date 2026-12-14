@@ -383,10 +383,16 @@ gamescope --backend=wayland -W 1280 -H 720 --expose-wayland \
 - `SPATIAL_DECK_FULLSCREEN=1` (que o lançador exporta) faz a janela do
   compositor pedir tela cheia ao gamescope; `--force-windows-fullscreen`
   garante o mesmo se o pedido for ignorado.
-- **Se o greeter não listar a sessão**, ele não está lendo
-  `~/.local/share/wayland-sessions` (que faz parte do `XDG_DATA_DIRS` aqui);
-  instale no sistema com o comando que o script imprime:
-  `sudo install -Dm644 ~/.local/share/wayland-sessions/spatial-deck.desktop /usr/share/wayland-sessions/`.
+- **Se o greeter não listar a sessão** (foi o caso aqui: o plasmalogin roda
+  como root e não lê o home do usuário), instale no sistema — precisa de
+  sudo, e é o único passo fora do espaço do usuário:
+
+  ```sh
+  ./session/install-session-system.sh
+  # equivale a:
+  # sudo install -Dm644 ~/.local/share/wayland-sessions/spatial-deck.desktop \
+  #   /usr/share/wayland-sessions/spatial-deck.desktop
+  ```
 - **Voltar para o Plasma**: basta escolher Plasma no login. O deck não altera
   nada do sistema; para remover a sessão, apague os dois arquivos instalados.
 - **Limitação honesta**: a sessão DRM usa o DRM/EGL do gamescope. Neste
