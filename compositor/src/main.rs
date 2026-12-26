@@ -48,6 +48,7 @@ use smithay::{
         },
         renderer::{
             element::{
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 surface::{render_elements_from_surface_tree, WaylandSurfaceRenderElement},
                 utils::CropRenderElement,
                 AsRenderElements, Kind,
@@ -57,6 +58,7 @@ use smithay::{
             Color32F, ExportMem, Frame, Renderer,
         },
         winit::{self, WinitEvent},
+        allocator::Fourcc,
     },
     delegate_compositor, delegate_data_device, delegate_foreign_toplevel_list, delegate_layer_shell,
     delegate_output, delegate_seat, delegate_shm, delegate_xdg_activation, delegate_xdg_shell,
@@ -545,6 +547,9 @@ struct App {
     /// Última posição absoluta do ponteiro no output. `PointerHandle` pode
     /// guardar uma coordenada sintetizada para o cliente durante o zoom.
     pointer_screen: Point<f64, smithay::utils::Logical>,
+    /// Imagem do ponteiro pedida pelo cliente em foco (set_cursor) ou o
+    /// cursor nomeado padrão. Desenhada por software no frame.
+    cursor_image: CursorImageStatus,
     /// Visão geral ativa (miniaturas em grade).
     overview: Option<Overview>,
 
@@ -660,6 +665,7 @@ impl App {
             last_activity: Instant::now(),
             hud_bottom: None,
             pointer_screen: Point::from((0.0, 0.0)),
+            cursor_image: CursorImageStatus::Named(smithay::input::pointer::CursorIcon::Default),
             overview: None,
             canvas: CanvasTransform::default(),
             theme: CanvasTheme::default(),
@@ -3310,7 +3316,9 @@ impl SeatHandler for App {
 
     fn focus_changed(&mut self, _seat: &Seat<Self>, _focused: Option<&WlSurface>) {}
 
-    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: CursorImageStatus) {}
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.cursor_image = image;
+    }
 }
 
 impl smithay::wayland::output::OutputHandler for App {}
@@ -3461,6 +3469,9 @@ fn run_compositor(
     }
     let (mut backend, mut winit) = winit::init_from_attributes::<GlowRenderer>(attributes)
         .map_err(|error| anyhow::anyhow!("falha ao abrir backend winit: {error:?}"))?;
+    // O compositor desenha o próprio ponteiro (draw_pointer): o cursor do
+    // compositor hospedeiro fica escondido sobre a nossa janela.
+    backend.window().set_cursor_visible(false);
 
     let start_time = Instant::now();
     let mut should_exit = false;
@@ -4207,6 +4218,14 @@ fn run_compositor(
 
             }
 
+            // Cursor por software: o compositor é o único que desenha o
+            // ponteiro (na sessão própria não há cursor de host). Fica fora
+            // das capturas (o readback acima já aconteceu) e passa pela rampa
+            // de gamma como o resto da tela.
+            if let Err(error) = draw_pointer(&state, renderer, &mut framebuffer, size) {
+                warn!(%error, "falha ao desenhar o ponteiro");
+            }
+
             // Passe de gamma na GPU: roda com o frame pronto e antes do
             // `submit`. Custo de uma cópia e um quad — sem readback por frame
             // (a versão lia o framebuffer na CPU e gastava ~78% de CPU).
@@ -4303,6 +4322,118 @@ fn run_compositor(
             });
         }
     }
+}
+
+/// Bitmap da seta padrão (contorno preto, interior branco), usada quando o
+/// cliente não manda uma superfície de cursor.
+fn default_cursor_buffer() -> &'static MemoryRenderBuffer {
+    static BUFFER: std::sync::OnceLock<MemoryRenderBuffer> = std::sync::OnceLock::new();
+    BUFFER.get_or_init(|| {
+        const ROWS: [&str; 19] = [
+            ".............",
+            "#............",
+            "##...........",
+            "###..........",
+            "#+##.........",
+            "#++##........",
+            "#+++##.......",
+            "#++++##......",
+            "#+++++##.....",
+            "#++++++##....",
+            "#+++++++##...",
+            "#++++######..",
+            "#+####.......",
+            "###.###......",
+            "##...##......",
+            "#....###.....",
+            "......###....",
+            ".......#.....",
+            ".............",
+        ];
+        let (w, h) = (13i32, 19i32);
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        for (y, row) in ROWS.iter().enumerate() {
+            for (x, ch) in row.bytes().enumerate() {
+                let (r, g, b, a): (u8, u8, u8, u8) = match ch {
+                    b'#' => (0, 0, 0, 255),
+                    b'+' => (255, 255, 255, 255),
+                    _ => (0, 0, 0, 0),
+                };
+                let index = (y as i32 * w + x as i32) * 4;
+                // Argb8888 em memória little-endian: B,G,R,A.
+                pixels[index as usize] = b;
+                pixels[index as usize + 1] = g;
+                pixels[index as usize + 2] = r;
+                pixels[index as usize + 3] = a;
+            }
+        }
+        MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None)
+    })
+}
+
+/// Desenha o ponteiro por cima do frame (o compositor é quem o mostra: na
+/// sessão própria não existe cursor de outro compositor).
+fn draw_pointer(
+    state: &App,
+    renderer: &mut GlowRenderer,
+    framebuffer: &mut <GlowRenderer as smithay::backend::renderer::RendererSuper>::Framebuffer<'_>,
+    output: smithay::utils::Size<i32, smithay::utils::Physical>,
+) -> anyhow::Result<()> {
+    if matches!(state.cursor_image, CursorImageStatus::Hidden) {
+        return Ok(());
+    }
+    let position = state.pointer_screen;
+    let physical = position.to_physical_precise_round(1.0);
+    let area = Rectangle::<i32, smithay::utils::Physical>::new(
+        Point::from((position.x.floor() as i32, position.y.floor() as i32)),
+        smithay::utils::Size::from((64, 64)),
+    );
+
+    match &state.cursor_image {
+        CursorImageStatus::Surface(surface) if surface.is_alive() => {
+            let elements: Vec<WaylandSurfaceRenderElement<GlowRenderer>> =
+                render_elements_from_surface_tree(
+                renderer,
+                surface,
+                physical,
+                smithay::utils::Scale::from(1.0),
+                1.0,
+                Kind::Cursor,
+            );
+            if elements.is_empty() {
+                return Ok(());
+            }
+            let mut cursor_frame = renderer.render(framebuffer, output, Transform::Flipped180)?;
+            draw_render_elements::<GlowRenderer, _, _>(
+                &mut cursor_frame,
+                1.0,
+                &elements,
+                &[area],
+            )?;
+            let _ = cursor_frame.finish();
+        }
+        CursorImageStatus::Hidden => {}
+        _ => {
+            let element = MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                physical.to_f64(),
+                default_cursor_buffer(),
+                None,
+                None,
+                None,
+                Kind::Cursor,
+            )?;
+            let mut cursor_frame = renderer.render(framebuffer, output, Transform::Flipped180)?;
+            draw_render_elements::<GlowRenderer, _, _>(
+                &mut cursor_frame,
+                1.0,
+                &[element],
+                &[area],
+            )?;
+            let _ = cursor_frame.finish();
+        }
+    }
+    Ok(())
 }
 
 fn canvas_screen(

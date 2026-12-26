@@ -877,3 +877,15 @@ injeção de teclas e clippy). Estado atual: suíte com **95 testes**
   `dbus::tests::capabilities_and_information` falhou uma vez com `UnexpectedEof`
   durante execução paralela, mas passou isolado e na suíte serial. WASM build
   e clippy do workspace passaram.
+
+## Cursor do ponteiro (sessão própria)
+
+- O compositor não desenhava cursor (`cursor_image` era no-op); no modo
+  aninhado o host desenhava. Na sessão gamescope/DRM não havia ponteiro.
+- Implementado cursor por software em `draw_pointer`: superfície de cursor do
+  cliente foco (`CursorImageStatus::Surface`) ou seta padrão 13×19
+  (`MemoryRenderBuffer`), desenhado após o readback (fora das capturas) e antes
+  do gamma; `set_cursor_visible(false)` esconde o cursor do host.
+- Validado no KDE aninhado: crosshair sobre o canvas e mão (grab) sobre o
+  cartão, posição acompanhando o ponteiro (workspace.cursorPos), e
+  `spatial-deck-shot` sem cursor.

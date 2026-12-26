@@ -393,6 +393,10 @@ gamescope --backend=wayland -W 1280 -H 720 --expose-wayland \
   # sudo install -Dm644 ~/.local/share/wayland-sessions/spatial-deck.desktop \
   #   /usr/share/wayland-sessions/spatial-deck.desktop
   ```
+- **Cursor**: o compositor desenha o ponteiro por software (superfície de
+  cursor do cliente ou seta padrão) sobre o frame, inclusive na tela de
+  bloqueio; o cursor do compositor hospedeiro fica oculto sobre a janela do
+  deck. As capturas (`spatial-deck-shot`/`grim`) não incluem o cursor.
 - **Voltar para o Plasma**: basta escolher Plasma no login. O deck não altera
   nada do sistema; para remover a sessão, apague os dois arquivos instalados.
 - **Limitação honesta**: a sessão DRM usa o DRM/EGL do gamescope. Neste
